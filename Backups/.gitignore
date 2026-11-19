@@ -1,1 +1,5 @@
-
+*.sql.gz
+*.sql
+logs/
+!/.htaccess
+!/.gitignore
