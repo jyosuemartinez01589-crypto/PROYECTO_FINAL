@@ -222,6 +222,16 @@ CREATE TABLE auditoria (
     usuario_bd     VARCHAR(100) NOT NULL,
     fecha_hora     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE roles (
+id_rol         INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+nombre         VARCHAR(30) NOT NULL,
+descripcion    TEXT        NULL,
+nivel_acceso   TINYINT UNSIGNED NOT NULL DEFAULT 1,
+activo         TINYINT(1)  NOT NULL DEFAULT 1,
+fecha_creacion DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+CONSTRAINT uq_roles_nombre UNIQUE (nombre),
+CONSTRAINT chk_roles_nivel CHECK (nivel_acceso BETWEEN 1 AND 10)
+);
 
 -- Panel de cocina: SELECT ... FROM ordenes WHERE estado='pendiente' AND tipo_orden='local'
 CREATE INDEX idx_ordenes_estado_tipo ON ordenes (estado, tipo_orden);
@@ -240,6 +250,3 @@ CREATE INDEX idx_cortes_empleado_apertura ON cortes_caja (id_empleado, fecha_ape
 
 -- Investigar incidentes: "¿quién tocó la tabla platillos esta semana?"
 CREATE INDEX idx_auditoria_tabla_fecha ON auditoria (tabla, fecha_hora);
-
--- Nota: se eliminó idx_menu_disponible: un booleano tiene cardinalidad
--- muy baja y MySQL casi nunca lo usaría.
