@@ -6,6 +6,7 @@
 -- ============================================================
 
 -- 1) Eliminar si existían (entorno de desarrollo)
+DROP USER IF EXISTS 'app_login'@'localhost';
 DROP USER IF EXISTS 'app_admin'@'localhost';
 DROP USER IF EXISTS 'app_mesero'@'localhost';
 DROP USER IF EXISTS 'app_cajero'@'localhost';
@@ -15,6 +16,8 @@ DROP USER IF EXISTS 'app_portal_cliente'@'localhost';
 
 -- 2) Crear usuarios con contraseña fuerte
 -- En producción: usa variables de entorno, NUNCA hardcodees en el repo.
+CREATE USER 'app_login'@'localhost'
+    IDENTIFIED BY 'L0g1n_Taqueria_2026!';
 CREATE USER 'app_admin'@'localhost'
     IDENTIFIED BY 'Adm1n_Taqueria_2026!';
 CREATE USER 'app_mesero'@'localhost'
@@ -93,9 +96,20 @@ GRANT INSERT ON taqueria.detalle_ordenes
 GRANT INSERT ON taqueria.pedidos_en_linea
     TO 'app_portal_cliente'@'localhost';
 
--- 10) Aplicar cambios
+-- 10) app_login: solo verifica credenciales antes de elegir el rol.
+--     Es la única cuenta que lee password_hash; nada más.
+GRANT SELECT ON taqueria.usuarios
+    TO 'app_login'@'localhost';
+GRANT SELECT ON taqueria.roles
+    TO 'app_login'@'localhost';
+GRANT SELECT (id_cliente, nombre, email, password_hash)
+    ON taqueria.clientes
+    TO 'app_login'@'localhost';
+
+-- 11) Aplicar cambios
 FLUSH PRIVILEGES;
 
--- 11) Verificación
+-- 12) Verificación
 SHOW GRANTS FOR 'app_cajero'@'localhost';
 SHOW GRANTS FOR 'app_auditor'@'localhost';
+SHOW GRANTS FOR 'app_login'@'localhost';
