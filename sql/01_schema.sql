@@ -1,14 +1,30 @@
 -- ============================================================
 -- TAQUERIA — Esquema de base de datos
 -- Archivo: 01_schema.sql
--- Requiere: MySQL 8.0.16n. Guardar en UTF-8.
+-- Requiere: MySQL 8.0.16 o superior
+-- Guardar en UTF-8.
+-- ============================================================
+-- CONVENCIONES:
+--   * snake_case, tablas en plural, sin acentos ni eñes.
+--   * PK = id_<tabla>; las FK llevan el mismo nombre que la PK referenciada.
+--   * Booleanos = TINYINT(1).
+--   * folio = identificador de negocio (ticket); id_* = identificador técnico.
+--   * Borrado: CASCADE en detalles, RESTRICT en catálogos, SET NULL en opcionales.
+-- ============================================================
+
+-- Solo para desarrollo/taller: en producción NUNCA usar DROP DATABASE.
 DROP DATABASE IF EXISTS taqueria;
+
 CREATE DATABASE taqueria
 CHARACTER SET utf8mb4
 COLLATE utf8mb4_0900_ai_ci;
+
 USE taqueria;
 
--- 1.1 PROVEEDORES: quién surte los insumos (se usa en compras)
+-- ============================================================
+-- 1. PROVEEDORES
+-- ============================================================
+
 CREATE TABLE proveedores (
     id_proveedor INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     nombre VARCHAR(120) NOT NULL UNIQUE,
@@ -16,44 +32,72 @@ CREATE TABLE proveedores (
     direccion VARCHAR(200)
 );
 
--- 1.2 INVENTARIO: insumos (tortillas, carne, refrescos...)
+-- ============================================================
+-- 2. INVENTARIO
 -- stock con DECIMAL porque hay kg y lt; el CHECK impide stock negativo.
+-- ============================================================
+
 CREATE TABLE inventario (
     id_inventario INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     nombre VARCHAR(120) NOT NULL UNIQUE,
-    stock DECIMAL(10,3) NOT NULL DEFAULT 0 CHECK (stock >= 0),
-    stock_minimo DECIMAL(10,3) NOT NULL DEFAULT 0 CHECK (stock_minimo >= 0),
-    unidad_medida ENUM('kg','lt','pza') NOT NULL  -- ENUM: conjunto cerrado
+    stock DECIMAL(10,3) NOT NULL DEFAULT 0
+        CHECK (stock >= 0),
+    stock_minimo DECIMAL(10,3) NOT NULL DEFAULT 0
+        CHECK (stock_minimo >= 0),
+    unidad_medida ENUM('kg','lt','pza') NOT NULL
 );
 
--- 1.3 PLATILLOS (antes "menu"): lo que se vende
+-- ============================================================
+-- 3. PLATILLOS
+-- ============================================================
+
 CREATE TABLE platillos (
     id_platillo INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     nombre VARCHAR(120) NOT NULL UNIQUE,
-    precio DECIMAL(10,2) NOT NULL CHECK (precio >= 0),
+    precio DECIMAL(10,2) NOT NULL
+        CHECK (precio >= 0),
     disponible TINYINT(1) NOT NULL DEFAULT 1
 );
 
--- 1.4 RECETAS: cuánto insumo consume cada platillo.
--- Sin esta tabla no se puede descontar inventario al vender (trigger).
+-- ============================================================
+-- 4. RECETAS
+-- Cuánto insumo consume cada platillo; permite descontar
+-- inventario al vender (trigger).
+-- ============================================================
+
 CREATE TABLE recetas (
     id_receta INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     id_platillo INT UNSIGNED NOT NULL,
     id_inventario INT UNSIGNED NOT NULL,
-    cantidad DECIMAL(10,3) NOT NULL CHECK (cantidad > 0),
-    UNIQUE (id_platillo, id_inventario),  -- un insumo solo una vez por platillo
-    FOREIGN KEY (id_platillo) REFERENCES platillos(id_platillo) ON DELETE CASCADE ON UPDATE CASCADE,
-    FOREIGN KEY (id_inventario) REFERENCES inventario(id_inventario) ON DELETE RESTRICT ON UPDATE CASCADE
+    cantidad DECIMAL(10,3) NOT NULL
+        CHECK (cantidad > 0),
+
+    UNIQUE (id_platillo, id_inventario),
+
+    FOREIGN KEY (id_platillo)
+        REFERENCES platillos(id_platillo)
+        ON DELETE CASCADE ON UPDATE CASCADE,
+
+    FOREIGN KEY (id_inventario)
+        REFERENCES inventario(id_inventario)
+        ON DELETE RESTRICT ON UPDATE CASCADE
 );
 
--- 1.5 MESAS
+-- ============================================================
+-- 5. MESAS
+-- ============================================================
+
 CREATE TABLE mesas (
     id_mesa INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    numero INT NOT NULL UNIQUE CHECK (numero > 0),
+    numero INT NOT NULL UNIQUE
+        CHECK (numero > 0),
     estado ENUM('libre','ocupada') NOT NULL DEFAULT 'libre'
 );
 
--- 2.1 EMPLEADOS
+-- ============================================================
+-- 6. EMPLEADOS
+-- ============================================================
+
 CREATE TABLE empleados (
     id_empleado INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     nombre VARCHAR(120) NOT NULL,
@@ -61,19 +105,34 @@ CREATE TABLE empleados (
     puesto VARCHAR(80),
     hora_entrada TIME,
     hora_salida TIME,
-    salario DECIMAL(10,2) CHECK (salario IS NULL OR salario >= 0),
+    salario DECIMAL(10,2)
+        CHECK (salario IS NULL OR salario >= 0),
     activo TINYINT(1) NOT NULL DEFAULT 1
 );
 
--- 2.2 CLIENTES
+-- ============================================================
+-- 7. CLIENTES
+-- email y password_hash son opcionales: un cliente de mostrador
+-- no necesita cuenta; solo los clientes del portal en línea la tienen.
+-- ============================================================
+
 CREATE TABLE clientes (
     id_cliente INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     nombre VARCHAR(120) NOT NULL,
     telefono VARCHAR(20) UNIQUE,
-    fecha_registro DATE NOT NULL DEFAULT (CURRENT_DATE)
+    email VARCHAR(120) UNIQUE,            -- NULL: cliente de mostrador
+    password_hash VARCHAR(255) NULL,      -- NULL: no tiene cuenta en línea
+    fecha_registro DATE NOT NULL DEFAULT (CURRENT_DATE),
+
+    CONSTRAINT chk_clientes_email
+        CHECK (email IS NULL OR email LIKE '%@%.%')
 );
 
--- 2.3 REPARTIDORES: si se borra el empleado, se conserva el historial (SET NULL)
+-- ============================================================
+-- 8. REPARTIDORES
+-- Si se borra el empleado, se conserva el historial (SET NULL).
+-- ============================================================
+
 CREATE TABLE repartidores (
     id_repartidor INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     id_empleado INT UNSIGNED NULL,
@@ -82,170 +141,343 @@ CREATE TABLE repartidores (
     vehiculo VARCHAR(80),
     placas VARCHAR(20) UNIQUE,
     disponibilidad ENUM('libre','ocupado') NOT NULL DEFAULT 'libre',
-    FOREIGN KEY (id_empleado) REFERENCES empleados(id_empleado) ON DELETE SET NULL ON UPDATE CASCADE
+
+    FOREIGN KEY (id_empleado)
+        REFERENCES empleados(id_empleado)
+        ON DELETE SET NULL ON UPDATE CASCADE
 );
 
+-- ============================================================
+-- 9. ORDENES
 -- id_cliente NULL: en mostrador se vende a "público general".
 -- id_empleado NULL: las órdenes en línea no las toma un empleado.
--- Regla condicional (tipo 'linea' exige cliente) -> trigger, porque MySQL
--- no permite CHECK sobre columnas con ON DELETE/UPDATE en su FK.
+-- Regla condicional (tipo 'linea' exige cliente) -> trigger, porque
+-- MySQL no permite CHECK sobre columnas con ON DELETE/UPDATE en su FK.
+-- ============================================================
+
 CREATE TABLE ordenes (
     id_orden INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    folio VARCHAR(20) NOT NULL UNIQUE,  -- ej. 'O-2026-0001'
+    folio VARCHAR(20) NOT NULL UNIQUE,    -- ej. 'O-2026-0001'
     id_cliente INT UNSIGNED NULL,
     id_empleado INT UNSIGNED NULL,
     tipo_orden ENUM('linea','local') NOT NULL,
-    estado ENUM('pendiente','preparando','listo','entregado','cancelado') NOT NULL DEFAULT 'pendiente',
+    estado ENUM(
+        'pendiente',
+        'preparando',
+        'listo',
+        'entregado',
+        'cancelado'
+    ) NOT NULL DEFAULT 'pendiente',
     fecha_hora DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    total DECIMAL(10,2) NOT NULL DEFAULT 0 CHECK (total >= 0),
-    FOREIGN KEY (id_cliente) REFERENCES clientes(id_cliente) ON DELETE SET NULL ON UPDATE CASCADE,
-    FOREIGN KEY (id_empleado) REFERENCES empleados(id_empleado) ON DELETE RESTRICT ON UPDATE CASCADE
+    total DECIMAL(10,2) NOT NULL DEFAULT 0
+        CHECK (total >= 0),
+
+    FOREIGN KEY (id_cliente)
+        REFERENCES clientes(id_cliente)
+        ON DELETE SET NULL ON UPDATE CASCADE,
+
+    FOREIGN KEY (id_empleado)
+        REFERENCES empleados(id_empleado)
+        ON DELETE RESTRICT ON UPDATE CASCADE
 );
 
--- 3.2 DETALLE_ORDENES
--- precio_unitario se guarda: el precio del platillo cambia, la historia no.
+-- ============================================================
+-- 10. DETALLE DE ORDENES
+-- precio_unitario se guarda: el precio del platillo cambia,
+-- la historia no.
+-- ============================================================
+
 CREATE TABLE detalle_ordenes (
     id_detalle_orden INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     id_orden INT UNSIGNED NOT NULL,
     id_platillo INT UNSIGNED NOT NULL,
-    cantidad INT NOT NULL CHECK (cantidad > 0),
-    precio_unitario DECIMAL(10,2) NOT NULL CHECK (precio_unitario >= 0),
-    subtotal DECIMAL(10,2) NOT NULL CHECK (subtotal >= 0),
+    cantidad INT NOT NULL
+        CHECK (cantidad > 0),
+    precio_unitario DECIMAL(10,2) NOT NULL
+        CHECK (precio_unitario >= 0),
+    subtotal DECIMAL(10,2) NOT NULL
+        CHECK (subtotal >= 0),
     observaciones TEXT,
+
     -- Regla de negocio: el subtotal siempre es cantidad * precio.
-    CONSTRAINT chk_detalle_subtotal CHECK (subtotal = cantidad * precio_unitario),
-    FOREIGN KEY (id_orden) REFERENCES ordenes(id_orden) ON DELETE CASCADE ON UPDATE CASCADE,
-    FOREIGN KEY (id_platillo) REFERENCES platillos(id_platillo) ON DELETE RESTRICT ON UPDATE CASCADE
+    CONSTRAINT chk_detalle_subtotal
+        CHECK (subtotal = cantidad * precio_unitario),
+
+    FOREIGN KEY (id_orden)
+        REFERENCES ordenes(id_orden)
+        ON DELETE CASCADE ON UPDATE CASCADE,
+
+    FOREIGN KEY (id_platillo)
+        REFERENCES platillos(id_platillo)
+        ON DELETE RESTRICT ON UPDATE CASCADE
 );
 
--- 3.3 PEDIDOS_LOCALES (1:1 con ordenes de tipo 'local')
+-- ============================================================
+-- 11. PEDIDOS LOCALES (1:1 con ordenes de tipo 'local')
+-- ============================================================
+
 CREATE TABLE pedidos_locales (
     id_pedido_local INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     id_orden INT UNSIGNED NOT NULL UNIQUE,
     id_mesa INT UNSIGNED NOT NULL,
-    FOREIGN KEY (id_orden) REFERENCES ordenes(id_orden) ON DELETE CASCADE ON UPDATE CASCADE,
-    FOREIGN KEY (id_mesa) REFERENCES mesas(id_mesa) ON DELETE RESTRICT ON UPDATE CASCADE
+
+    FOREIGN KEY (id_orden)
+        REFERENCES ordenes(id_orden)
+        ON DELETE CASCADE ON UPDATE CASCADE,
+
+    FOREIGN KEY (id_mesa)
+        REFERENCES mesas(id_mesa)
+        ON DELETE RESTRICT ON UPDATE CASCADE
 );
 
--- 3.4 PEDIDOS_EN_LINEA (1:1 con ordenes de tipo 'linea')
+-- ============================================================
+-- 12. PEDIDOS EN LINEA (1:1 con ordenes de tipo 'linea')
 -- El cliente ya está en ordenes.id_cliente; no se duplica aquí.
+-- ============================================================
+
 CREATE TABLE pedidos_en_linea (
     id_pedido_en_linea INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     id_orden INT UNSIGNED NOT NULL UNIQUE,
     id_repartidor INT UNSIGNED NULL,
-    costo_envio DECIMAL(10,2) NOT NULL DEFAULT 0 CHECK (costo_envio >= 0),
+    costo_envio DECIMAL(10,2) NOT NULL DEFAULT 0
+        CHECK (costo_envio >= 0),
     direccion_envio VARCHAR(200) NOT NULL,
-    FOREIGN KEY (id_orden) REFERENCES ordenes(id_orden) ON DELETE CASCADE ON UPDATE CASCADE,
-    FOREIGN KEY (id_repartidor) REFERENCES repartidores(id_repartidor) ON DELETE SET NULL ON UPDATE CASCADE
+
+    FOREIGN KEY (id_orden)
+        REFERENCES ordenes(id_orden)
+        ON DELETE CASCADE ON UPDATE CASCADE,
+
+    FOREIGN KEY (id_repartidor)
+        REFERENCES repartidores(id_repartidor)
+        ON DELETE SET NULL ON UPDATE CASCADE
 );
 
--- 3.5 PAGOS: una orden puede pagarse en partes (pago mixto) -> 1:N
+-- ============================================================
+-- 13. PAGOS
+-- Una orden puede pagarse en partes (pago mixto) -> 1:N
+-- ============================================================
+
 CREATE TABLE pagos (
     id_pago INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     id_orden INT UNSIGNED NOT NULL,
-    metodo_pago ENUM('efectivo','tarjeta','transferencia') NOT NULL,
-    monto DECIMAL(10,2) NOT NULL CHECK (monto > 0),
+    metodo_pago ENUM(
+        'efectivo',
+        'tarjeta',
+        'transferencia'
+    ) NOT NULL,
+    monto DECIMAL(10,2) NOT NULL
+        CHECK (monto > 0),
     fecha_hora DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (id_orden) REFERENCES ordenes(id_orden) ON DELETE RESTRICT ON UPDATE CASCADE
+
+    FOREIGN KEY (id_orden)
+        REFERENCES ordenes(id_orden)
+        ON DELETE RESTRICT ON UPDATE CASCADE
 );
 
--- 3.6 VENTAS: una venta cerrada por orden (1:1). Ya NO referencia un solo
--- pago, para no contradecir el pago mixto; los pagos se suman por id_orden.
--- id_empleado NOT NULL: quién cerró/cobró (en línea, el empleado que confirma).
+-- ============================================================
+-- 14. VENTAS
+-- Una venta cerrada por orden (1:1). Los pagos se suman por id_orden.
+-- id_empleado NOT NULL: quién cerró/cobró la venta.
+-- ============================================================
+
 CREATE TABLE ventas (
     id_venta INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    folio VARCHAR(20) NOT NULL UNIQUE,  -- ej. 'V-2026-0001'
+    folio VARCHAR(20) NOT NULL UNIQUE,    -- ej. 'V-2026-0001'
     id_orden INT UNSIGNED NOT NULL UNIQUE,
     id_empleado INT UNSIGNED NOT NULL,
     fecha_hora DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    total DECIMAL(10,2) NOT NULL CHECK (total >= 0),
-    FOREIGN KEY (id_orden) REFERENCES ordenes(id_orden) ON DELETE RESTRICT ON UPDATE CASCADE,
-    FOREIGN KEY (id_empleado) REFERENCES empleados(id_empleado) ON DELETE RESTRICT ON UPDATE CASCADE
+    total DECIMAL(10,2) NOT NULL
+        CHECK (total >= 0),
+
+    FOREIGN KEY (id_orden)
+        REFERENCES ordenes(id_orden)
+        ON DELETE RESTRICT ON UPDATE CASCADE,
+
+    FOREIGN KEY (id_empleado)
+        REFERENCES empleados(id_empleado)
+        ON DELETE RESTRICT ON UPDATE CASCADE
 );
 
--- 3.7 CORTES_CAJA
+-- ============================================================
+-- 15. CORTES DE CAJA
+-- ============================================================
+
 CREATE TABLE cortes_caja (
     id_corte_caja INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     id_empleado INT UNSIGNED NOT NULL,
     fecha_apertura DATETIME NOT NULL,
     fecha_cierre DATETIME NULL,
-    fondo_inicial DECIMAL(10,2) NOT NULL DEFAULT 0 CHECK (fondo_inicial >= 0),
-    total_efectivo DECIMAL(10,2) NOT NULL DEFAULT 0 CHECK (total_efectivo >= 0),
-    total_tarjeta DECIMAL(10,2) NOT NULL DEFAULT 0 CHECK (total_tarjeta >= 0),
-    total_transferencia DECIMAL(10,2) NOT NULL DEFAULT 0 CHECK (total_transferencia >= 0),
-    total_ventas DECIMAL(10,2) NOT NULL DEFAULT 0 CHECK (total_ventas >= 0),
-    efectivo_esperado DECIMAL(10,2) NOT NULL DEFAULT 0 CHECK (efectivo_esperado >= 0),
-    efectivo_contado DECIMAL(10,2) CHECK (efectivo_contado IS NULL OR efectivo_contado >= 0),
-    diferencia DECIMAL(10,2),  -- puede ser negativa (faltante)
+    fondo_inicial DECIMAL(10,2) NOT NULL DEFAULT 0
+        CHECK (fondo_inicial >= 0),
+    total_efectivo DECIMAL(10,2) NOT NULL DEFAULT 0
+        CHECK (total_efectivo >= 0),
+    total_tarjeta DECIMAL(10,2) NOT NULL DEFAULT 0
+        CHECK (total_tarjeta >= 0),
+    total_transferencia DECIMAL(10,2) NOT NULL DEFAULT 0
+        CHECK (total_transferencia >= 0),
+    total_ventas DECIMAL(10,2) NOT NULL DEFAULT 0
+        CHECK (total_ventas >= 0),
+    efectivo_esperado DECIMAL(10,2) NOT NULL DEFAULT 0
+        CHECK (efectivo_esperado >= 0),
+    efectivo_contado DECIMAL(10,2)
+        CHECK (efectivo_contado IS NULL OR efectivo_contado >= 0),
+    diferencia DECIMAL(10,2),             -- puede ser negativa (faltante)
     observaciones TEXT,
-    CONSTRAINT chk_corte_fechas CHECK (fecha_cierre IS NULL OR fecha_cierre >= fecha_apertura),
-    FOREIGN KEY (id_empleado) REFERENCES empleados(id_empleado) ON DELETE RESTRICT ON UPDATE CASCADE
+
+    CONSTRAINT chk_corte_fechas
+        CHECK (
+            fecha_cierre IS NULL
+            OR fecha_cierre >= fecha_apertura
+        ),
+
+    FOREIGN KEY (id_empleado)
+        REFERENCES empleados(id_empleado)
+        ON DELETE RESTRICT ON UPDATE CASCADE
 );
 
--- una compra 'pendiente' no afecta stock; al pasar a 'recibida'
+-- ============================================================
+-- 16. COMPRAS
+-- Una compra 'pendiente' no afecta stock; al pasar a 'recibida'
 -- un trigger suma el inventario.
+-- ============================================================
+
 CREATE TABLE compras (
     id_compra INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    folio VARCHAR(20) NOT NULL UNIQUE,  -- ej. 'C-2026-0001'
+    folio VARCHAR(20) NOT NULL UNIQUE,    -- ej. 'C-2026-0001'
     id_proveedor INT UNSIGNED NOT NULL,
     id_empleado INT UNSIGNED NOT NULL,
-    estado ENUM('pendiente','recibida','cancelada') NOT NULL DEFAULT 'pendiente',
+    estado ENUM(
+        'pendiente',
+        'recibida',
+        'cancelada'
+    ) NOT NULL DEFAULT 'pendiente',
     fecha_compra DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     fecha_recepcion DATETIME NULL,
-    total DECIMAL(10,2) NOT NULL DEFAULT 0 CHECK (total >= 0),
-    CONSTRAINT chk_compra_fechas CHECK (fecha_recepcion IS NULL OR fecha_recepcion >= fecha_compra),
-    FOREIGN KEY (id_proveedor) REFERENCES proveedores(id_proveedor) ON DELETE RESTRICT ON UPDATE CASCADE,
-    FOREIGN KEY (id_empleado) REFERENCES empleados(id_empleado) ON DELETE RESTRICT ON UPDATE CASCADE
+    total DECIMAL(10,2) NOT NULL DEFAULT 0
+        CHECK (total >= 0),
+
+    CONSTRAINT chk_compra_fechas
+        CHECK (
+            fecha_recepcion IS NULL
+            OR fecha_recepcion >= fecha_compra
+        ),
+
+    FOREIGN KEY (id_proveedor)
+        REFERENCES proveedores(id_proveedor)
+        ON DELETE RESTRICT ON UPDATE CASCADE,
+
+    FOREIGN KEY (id_empleado)
+        REFERENCES empleados(id_empleado)
+        ON DELETE RESTRICT ON UPDATE CASCADE
 );
 
--- DETALLE_COMPRAS: precio_unitario histórico (el costo cambia con el tiempo)
+-- ============================================================
+-- 17. DETALLE DE COMPRAS
+-- precio_unitario histórico: el costo cambia con el tiempo.
+-- cantidad tiene 3 decimales y precio 2, por eso el CHECK
+-- redondea a 2 decimales (igual que subtotal).
+-- ============================================================
+
 CREATE TABLE detalle_compras (
     id_detalle_compra INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     id_compra INT UNSIGNED NOT NULL,
     id_inventario INT UNSIGNED NOT NULL,
-    cantidad DECIMAL(10,2) NOT NULL CHECK (cantidad > 0),
-    precio_unitario DECIMAL(10,2) NOT NULL CHECK (precio_unitario > 0),
-    subtotal DECIMAL(10,2) NOT NULL CHECK (subtotal >= 0),
-    CONSTRAINT chk_detalle_compra_subtotal CHECK (subtotal = cantidad * precio_unitario),
-    FOREIGN KEY (id_compra) REFERENCES compras(id_compra) ON DELETE CASCADE ON UPDATE CASCADE,
-    FOREIGN KEY (id_inventario) REFERENCES inventario(id_inventario) ON DELETE RESTRICT ON UPDATE CASCADE
+    cantidad DECIMAL(10,3) NOT NULL
+        CHECK (cantidad > 0),
+    precio_unitario DECIMAL(10,2) NOT NULL
+        CHECK (precio_unitario > 0),
+    subtotal DECIMAL(10,2) NOT NULL
+        CHECK (subtotal >= 0),
+
+    CONSTRAINT chk_detalle_compra_subtotal
+        CHECK (subtotal = ROUND(cantidad * precio_unitario, 2)),
+
+    FOREIGN KEY (id_compra)
+        REFERENCES compras(id_compra)
+        ON DELETE CASCADE ON UPDATE CASCADE,
+
+    FOREIGN KEY (id_inventario)
+        REFERENCES inventario(id_inventario)
+        ON DELETE RESTRICT ON UPDATE CASCADE
 );
 
--- usuario_bd (CURRENT_USER()) en lugar de FK a empleados: así captura también
--- los cambios hechos por scripts directos en MySQL. BIGINT: tabla de alto volumen.
-CREATE TABLE auditoria (
-    id_auditoria BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    tabla VARCHAR(64) NOT NULL,
-    accion VARCHAR(30) NOT NULL,  -- 'UPDATE_PRECIO', 'CANCEL_ORDEN'...
-    id_registro INT UNSIGNED NULL,
-    valor_anterior VARCHAR(255),
-    valor_nuevo VARCHAR(255),
-    usuario VARCHAR(100) NOT NULL,
-    fecha_hora DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+-- ============================================================
+-- 18. ROLES
+-- ============================================================
+
+CREATE TABLE roles (
+    id_rol INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    nombre_rol VARCHAR(50) NOT NULL UNIQUE
 );
 
--- Tabla de usuarios
+-- ============================================================
+-- 19. USUARIOS (personal que inicia sesión en la app local)
+-- password_hash debe guardar un hash seguro, nunca texto plano.
+-- Los clientes del portal en línea inician sesión desde `clientes`.
+-- ============================================================
+
 CREATE TABLE usuarios (
     id_usuario INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     username VARCHAR(50) NOT NULL UNIQUE,
-    password VARCHAR(255) NOT NULL,
-    id_empleado INT UNSIGNED NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    id_empleado INT UNSIGNED NOT NULL UNIQUE,   -- una cuenta por empleado
     id_rol INT UNSIGNED NOT NULL,
     activo TINYINT(1) NOT NULL DEFAULT 1,
     fecha_creacion DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT fk_usuario_empleado FOREIGN KEY (id_empleado) REFERENCES empleados(id_empleado),
-    CONSTRAINT fk_usuario_rol FOREIGN KEY (id_rol) REFERENCES roles(id_rol)
+
+    CONSTRAINT fk_usuario_empleado
+        FOREIGN KEY (id_empleado)
+        REFERENCES empleados(id_empleado)
+        ON DELETE RESTRICT ON UPDATE CASCADE,
+
+    CONSTRAINT fk_usuario_rol
+        FOREIGN KEY (id_rol)
+        REFERENCES roles(id_rol)
+        ON DELETE RESTRICT ON UPDATE CASCADE
 );
 
--- Panel de cocina: SELECT ... FROM ordenes WHERE estado='pendiente' AND tipo_orden='local'
-CREATE INDEX idx_ordenes_estado_tipo ON ordenes (estado, tipo_orden);
+-- ============================================================
+-- 20. AUDITORIA
+-- La llenan los triggers (archivo aparte). `usuario` guarda
+-- CURRENT_USER() y no es FK: así captura también los cambios
+-- hechos por scripts directos en MySQL.
+-- BIGINT: es la tabla que más crece.
+-- ============================================================
 
--- Índices adicionales para mejorar rendimiento
-CREATE INDEX idx_pedidos_locales_orden ON pedidos_locales (id_orden);
-CREATE INDEX idx_pedidos_en_linea_orden ON pedidos_en_linea (id_orden);
-CREATE INDEX idx_pagos_orden ON pagos (id_orden);
-CREATE INDEX idx_ventas_orden ON ventas (id_orden);
-CREATE INDEX idx_compras_empleado ON compras (id_empleado);
-CREATE INDEX idx_compras_proveedor ON compras (id_proveedor);
-CREATE INDEX idx_usuario_empleado ON usuarios (id_empleado);
-CREATE INDEX idx_usuario_rol ON usuarios (id_rol);
+CREATE TABLE auditoria (
+    id_auditoria BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    fecha_hora DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    usuario VARCHAR(100) NOT NULL,
+    tabla VARCHAR(64) NOT NULL,
+    accion VARCHAR(100) NOT NULL,
+    detalles TEXT
+);
+
+-- ============================================================
+-- 21. INDICES JUSTIFICADOS
+-- (MySQL ya indexa PK, UNIQUE y FK. Probar con EXPLAIN antes/después.)
+-- ============================================================
+
+-- Panel de cocina: WHERE estado = 'pendiente' AND tipo_orden = 'local'
+CREATE INDEX idx_ordenes_estado_tipo
+ON ordenes (estado, tipo_orden);
+
+-- Reporte de ventas del día/rango: WHERE fecha_hora BETWEEN ...
+CREATE INDEX idx_ordenes_fecha
+ON ordenes (fecha_hora);
+
+-- Corte de caja: SUM(monto) por método de pago en un rango de fechas
+CREATE INDEX idx_pagos_fecha_metodo
+ON pagos (fecha_hora, metodo_pago);
+
+-- Reporte de ventas por empleado y fecha
+CREATE INDEX idx_ventas_fecha_empleado
+ON ventas (fecha_hora, id_empleado);
+
+-- Cortes de un cajero
+CREATE INDEX idx_cortes_empleado_apertura
+ON cortes_caja (id_empleado, fecha_apertura);
+
+-- Investigar incidentes: "¿quién tocó la tabla platillos esta semana?"
+CREATE INDEX idx_auditoria_tabla_fecha
+ON auditoria (tabla, fecha_hora);
