@@ -407,7 +407,11 @@ CREATE TABLE detalle_compras (
 
 CREATE TABLE roles (
     id_rol INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    nombre_rol VARCHAR(50) NOT NULL UNIQUE
+    nombre VARCHAR(50) NOT NULL UNIQUE,
+    descripcion VARCHAR(200),
+    nivel_acceso TINYINT UNSIGNED NOT NULL
+        CHECK (nivel_acceso BETWEEN 1 AND 10),
+    activo TINYINT(1) NOT NULL DEFAULT 1
 );
 
 -- ============================================================
