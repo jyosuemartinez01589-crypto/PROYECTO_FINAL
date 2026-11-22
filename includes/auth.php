@@ -29,3 +29,4 @@ function autenticarPersonal(string $username, string $password): ?array
         'rol'        => strtolower($u['rol']),
     ];
 }
+
