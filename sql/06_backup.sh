@@ -1,6 +1,6 @@
 #!/bin/bash
 # ============================================================
-# FARMACIA VIDAPLUS — Script de respaldo automatizado
+# Taqueria tres inges — Script de respaldo automatizado
 # Archivo: sql/06_backup.sh
 # Uso:    ./06_backup.sh [tipo]
 #         tipo = full (default) | schema | data
