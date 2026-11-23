@@ -414,7 +414,7 @@ CREATE TABLE roles (
     activo TINYINT(1) NOT NULL DEFAULT 1
 );
 
--- ============================================================
+-- ==========================================0==================
 -- 19. USUARIOS (personal que inicia sesión en la app local)
 -- password_hash debe guardar un hash seguro, nunca texto plano.
 -- Los clientes del portal en línea inician sesión desde `clientes`.
