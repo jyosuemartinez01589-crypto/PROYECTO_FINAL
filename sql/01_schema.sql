@@ -198,19 +198,17 @@ CREATE TABLE detalle_ordenes (
     subtotal DECIMAL(10,2) NOT NULL
         CHECK (subtotal >= 0),
     observaciones TEXT,
-
     -- Regla de negocio: el subtotal siempre es cantidad * precio.
     CONSTRAINT chk_detalle_subtotal
         CHECK (subtotal = cantidad * precio_unitario),
-
     FOREIGN KEY (id_orden)
         REFERENCES ordenes(id_orden)
         ON DELETE CASCADE ON UPDATE CASCADE,
-
     FOREIGN KEY (id_platillo)
         REFERENCES platillos(id_platillo)
         ON DELETE RESTRICT ON UPDATE CASCADE
 );
+
 
 -- ============================================================
 -- 11. PEDIDOS LOCALES (1:1 con ordenes de tipo 'local')
@@ -414,7 +412,7 @@ CREATE TABLE roles (
     activo TINYINT(1) NOT NULL DEFAULT 1
 );
 
--- ============================================================
+-- ==========================================0==================
 -- 19. USUARIOS (personal que inicia sesión en la app local)
 -- password_hash debe guardar un hash seguro, nunca texto plano.
 -- Los clientes del portal en línea inician sesión desde `clientes`.

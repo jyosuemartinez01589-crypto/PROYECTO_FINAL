@@ -266,7 +266,7 @@ INSERT INTO pagos (id_orden, metodo_pago, monto, fecha_hora) VALUES
 -- 3.6 VENTAS: una por cada orden entregada (1:1)
 -- id_empleado = cajera que cobró (2 turno matutino, 6 vespertino).
 -- ------------------------------------------------------------
-INSERT INTO ventas (folio, id_orden, id_empleado, fecha_hora, total_venta) VALUES
+INSERT INTO ventas (folio, id_orden, id_empleado, fecha_hora, total) VALUES
 ('V-2026-0001', 1, 2, '2026-11-16 14:36:00', 76.00),
 ('V-2026-0002', 2, 2, '2026-11-16 16:06:00', 178.00),
 ('V-2026-0003', 3, 2, '2026-11-17 14:21:00', 154.00),
@@ -319,23 +319,3 @@ INSERT INTO detalle_compras (id_compra, id_inventario, cantidad, precio_unitario
 (3, 11, 8.00, 30.00, 240.00),
 (4, 14, 120.00, 12.00, 1440.00),
 (5, 9, 5.00, 60.00, 300.00);
-
--- ------------------------------------------------------------
--- 4.3 AUDITORIA: cambios de precio y cancelaciones de órdenes
--- ------------------------------------------------------------
-INSERT INTO auditoria (tabla, accion, id_registro, valor_anterior, valor_nuevo, usuario_bd, fecha_hora) VALUES
-('platillos', 'UPDATE_PRECIO', 1, '16.00', '18.00', 'root@localhost', '2026-11-05 09:15:00'),
-('platillos', 'UPDATE_PRECIO', 2, '20.00', '22.00', 'root@localhost', '2026-11-05 09:16:00'),
-('ordenes', 'CANCEL_ORDEN', 8, 'pendiente', 'cancelado', 'root@localhost', '2026-11-19 19:50:00'),
-('ordenes', 'CANCEL_ORDEN', 9, 'pendiente', 'cancelado', 'root@localhost', '2026-11-20 20:40:00');
-
--- ------------------------------------------------------------
--- 4.4 ROLES (6): nivel_acceso de 1 (mínimo) a 10 (máximo)
--- ------------------------------------------------------------
-INSERT INTO roles (nombre, descripcion, nivel_acceso, activo) VALUES
-('Administrador', 'Acceso total al sistema', 10, 1),
-('Gerente', 'Gestiona compras, inventario y reportes', 8, 1),
-('Cajero', 'Cobra ventas y realiza cortes de caja', 5, 1),
-('Mesero', 'Toma órdenes y atiende mesas', 3, 1),
-('Cocinero', 'Prepara los platillos y consulta el panel de cocina', 3, 1),
-('Repartidor', 'Entrega los pedidos en línea', 2, 1);
