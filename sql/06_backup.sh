@@ -24,7 +24,7 @@ LOG_DIR="$BACKUP_DIR/logs"
 LOG_FILE="$LOG_DIR/backup.log"
 
 # Base de datos
-DB_NAME="vidaplus"
+DB_NAME="taqueria"
 
 # Retención (días)
 RETENCION_DIAS=30
