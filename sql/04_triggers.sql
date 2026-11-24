@@ -8,6 +8,9 @@
 USE taqueria;
 SET NAMES utf8mb4;
 
+DROP TRIGGER IF EXISTS trg_detalle_ordenes_stock;
+DROP TRIGGER IF EXISTS trg_detalle_ordenes_ai_auditoria;
+DROP TRIGGER IF EXISTS trg_ordenes_au_cancelar_stock_auditoria;
 -- ============================================================
 -- TRIGGER 1 (BEFORE INSERT en detalle_ordenes):
 -- 1) Escenario negativo B: receta en canal online produce error.
@@ -80,6 +83,8 @@ DELIMITER ;
 -- Escenario positivo: Se registra en auditoria el detalle 
 -- y el descuento de inventario hecho.
 -- ============================================================
+DELIMITER $$
+
 CREATE DEFINER = 'trigger_runner'@'localhost' TRIGGER trg_detalle_ordenes_ai_auditoria
 AFTER INSERT ON detalle_ordenes
 FOR EACH ROW
@@ -110,13 +115,14 @@ BEGIN
         )
     );
 END$$
-
+DELIMITER ;
 -- ============================================================
 -- TRIGGER 3 (AFTER UPDATE en ordenes):
 -- Escenario positivo C: cancelar venta devuelve stock y audita.
 -- cuando una orden pasa a 'cancelado' estando en otro estado, 
 -- devuelve el stock y registra la cancelación en auditoria.
 -- ============================================================
+DELIMITER  $$
 CREATE DEFINER = 'trigger_runner'@'localhost' TRIGGER trg_ordenes_au_cancelar_stock_auditoria
 AFTER UPDATE ON ordenes
 FOR EACH ROW
@@ -147,6 +153,9 @@ BEGIN
 END$$
 
 DELIMITER ;
+
+
+
 
 -- Verificar DEFINER y existencia de 3 triggers
 SELECT
