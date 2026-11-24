@@ -36,6 +36,7 @@ BEGIN
     DECLARE v_nombre_insumo VARCHAR(120);
     DECLARE v_stock_actual DECIMAL(10, 3);
     DECLARE v_requerido DECIMAL(10, 3);
+    DECLARE v_msg VARCHAR(255);
 
     SELECT tipo_orden
     INTO v_tipo_orden
@@ -70,12 +71,15 @@ BEGIN
           AND i.stock < (r.cantidad * NEW.cantidad)
         LIMIT 1;
 
-        SIGNAL SQLSTATE '45000'
-        SET MESSAGE_TEXT = CONCAT(
+        -- SIGNAL no acepta CONCAT() directo: se arma el mensaje en una variable
+        SET v_msg = CONCAT(
             'Stock insuficiente para ', v_nombre_insumo,
             ': disponible ', v_stock_actual,
             ' requerido ', v_requerido
         );
+
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = v_msg;
     END IF;
 
     -- Descuento de inventario según receta y cantidad vendida
@@ -163,4 +167,4 @@ SELECT
     TRIGGER_NAME, EVENT_MANIPULATION, EVENT_OBJECT_TABLE, ACTION_TIMING, DEFINER
 FROM information_schema.TRIGGERS
 WHERE TRIGGER_SCHEMA = 'taqueria'
-ORDER BY TRIGGER_NAME;
+ORDER BY TRIGGER_NAME;  
