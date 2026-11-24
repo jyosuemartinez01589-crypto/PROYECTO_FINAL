@@ -275,20 +275,6 @@ INSERT INTO ventas (folio, id_orden, id_empleado, fecha_hora, total) VALUES
 ('V-2026-0006', 6, 6, '2026-11-18 21:06:00', 296.00),
 ('V-2026-0007', 7, 2, '2026-11-19 15:41:00', 200.00),
 ('V-2026-0008', 10, 2, '2026-11-20 15:01:00', 166.00);
-
--- ------------------------------------------------------------
--- 3.7 CORTES_CAJA
--- efectivo_esperado = fondo_inicial + total_efectivo
--- diferencia = efectivo_contado - efectivo_esperado
--- El corte del 18/nov tiene un faltante de 5 pesos.
--- El último corte está abierto (fecha_cierre = NULL).
--- ------------------------------------------------------------
-INSERT INTO cortes_caja (id_empleado, fecha_apertura, fecha_cierre, fondo_inicial, total_efectivo, total_tarjeta, total_transferencia, total_ventas, efectivo_esperado, efectivo_contado, diferencia, observaciones) VALUES
-(2, '2026-11-16 10:00:00', '2026-11-16 18:00:00', 500.00, 176.00, 78.00, 0.00, 254.00, 676.00, 676.00, 0.00, NULL),
-(2, '2026-11-18 10:00:00', '2026-11-18 18:00:00', 500.00, 135.00, 0.00, 0.00, 135.00, 635.00, 630.00, -5.00, 'Faltante de 5 pesos por error de cambio'),
-(2, '2026-11-20 10:00:00', '2026-11-20 18:00:00', 500.00, 166.00, 0.00, 0.00, 166.00, 666.00, 666.00, 0.00, NULL),
-(2, '2026-11-21 10:00:00', NULL, 500.00, 0.00, 0.00, 0.00, 0.00, 500.00, NULL, NULL, NULL);
-
 -- ------------------------------------------------------------
 -- 4.1 COMPRAS (5)
 -- Estados: 3 recibidas, 1 pendiente y 1 cancelada.
