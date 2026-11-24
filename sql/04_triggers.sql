@@ -1,12 +1,24 @@
 -- ============================================================
 -- TAQUERIA — 04_triggers.sql
 -- Guardar en UTF-8.
- -- Escenario positivo: al insertar un detalle, el stock se 
- -- descuenta y la auditoría registra el cambio.
+-- Escenario positivo: al insertar un detalle, el stock se
+-- descuenta y la auditoría registra el cambio.
+--
+-- Ejecutar completo desde el cliente mysql con:
+--   mysql> source C:/ruta/04_triggers.sql
+-- (DELIMITER solo es necesario en el cliente mysql; Workbench/DBeaver
+--  lo manejan distinto.)
 -- ============================================================
 
 USE taqueria;
 SET NAMES utf8mb4;
+
+-- Limpieza previa (se puede re-ejecutar el archivo completo)
+DROP TRIGGER IF EXISTS trg_detalle_ordenes_stock;
+DROP TRIGGER IF EXISTS trg_detalle_ordenes_ai_auditoria;
+DROP TRIGGER IF EXISTS trg_ordenes_au_cancelar_stock_auditoria;
+
+DELIMITER $$
 
 -- ============================================================
 -- TRIGGER 1 (BEFORE INSERT en detalle_ordenes):
@@ -14,15 +26,11 @@ SET NAMES utf8mb4;
 -- 2) Escenario negativo A: stock insuficiente produce error con mensaje legible.
 -- 3) Descuenta el stock que corresponde en el inventario.
 -- ============================================================
--- PASO 1: ejecuta esta línea sola (selecciónala y ejecuta)
-DROP TRIGGER IF EXISTS trg_detalle_ordenes_stock;
-
--- PASO 2: selecciona TODO el bloque desde CREATE TRIGGER hasta END; y ejecuta solo la selección
 CREATE TRIGGER trg_detalle_ordenes_stock
 BEFORE INSERT ON detalle_ordenes
 FOR EACH ROW
 BEGIN
-    DECLARE v_tipo_orden ENUM('linea', 'local');
+    DECLARE v_tipo_orden VARCHAR(20);
     DECLARE v_tiene_receta INT DEFAULT 0;
     DECLARE v_insuficientes INT DEFAULT 0;
     DECLARE v_nombre_insumo VARCHAR(120);
@@ -75,10 +83,11 @@ BEGIN
     JOIN recetas r ON r.id_inventario = i.id_inventario
     SET i.stock = i.stock - (r.cantidad * NEW.cantidad)
     WHERE r.id_platillo = NEW.id_platillo;
-END;
+END$$
+
 -- ============================================================
 -- TRIGGER 2 (AFTER INSERT en detalle_ordenes):
--- Escenario positivo: Se registra en auditoria el detalle 
+-- Escenario positivo: Se registra en auditoria el detalle
 -- y el descuento de inventario hecho.
 -- ============================================================
 CREATE DEFINER = 'trigger_runner'@'localhost' TRIGGER trg_detalle_ordenes_ai_auditoria
@@ -115,7 +124,7 @@ END$$
 -- ============================================================
 -- TRIGGER 3 (AFTER UPDATE en ordenes):
 -- Escenario positivo C: cancelar venta devuelve stock y audita.
--- cuando una orden pasa a 'cancelado' estando en otro estado, 
+-- Cuando una orden pasa a 'cancelado' estando en otro estado,
 -- devuelve el stock y registra la cancelación en auditoria.
 -- ============================================================
 CREATE DEFINER = 'trigger_runner'@'localhost' TRIGGER trg_ordenes_au_cancelar_stock_auditoria
@@ -123,11 +132,11 @@ AFTER UPDATE ON ordenes
 FOR EACH ROW
 BEGIN
     IF OLD.estado <> 'cancelado' AND NEW.estado = 'cancelado' THEN
-        UPDATE inventario as i
+        UPDATE inventario AS i
           JOIN (
               SELECT r.id_inventario, SUM(d.cantidad * r.cantidad) AS total_devolver
                 FROM detalle_ordenes d
-                JOIN recetas as r ON r.id_platillo = d.id_platillo
+                JOIN recetas AS r ON r.id_platillo = d.id_platillo
                WHERE d.id_orden = NEW.id_orden
                GROUP BY r.id_inventario
           ) dev ON dev.id_inventario = i.id_inventario
