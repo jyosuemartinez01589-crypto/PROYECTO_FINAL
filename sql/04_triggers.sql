@@ -14,65 +14,68 @@ SET NAMES utf8mb4;
 -- 2) Escenario negativo A: stock insuficiente produce error con mensaje legible.
 -- 3) Descuenta el stock que corresponde en el inventario.
 -- ============================================================
-DELIMITER $$
-CREATE DEFINER = 'trigger_runner'@'localhost' TRIGGER trg_detalle_ordenes_stock
+-- PASO 1: ejecuta esta línea sola (selecciónala y ejecuta)
+DROP TRIGGER IF EXISTS trg_detalle_ordenes_stock;
+
+-- PASO 2: selecciona TODO el bloque desde CREATE TRIGGER hasta END; y ejecuta solo la selección
+CREATE TRIGGER trg_detalle_ordenes_stock
 BEFORE INSERT ON detalle_ordenes
 FOR EACH ROW
 BEGIN
-DECLARE v_tipo_orden ENUM('linea','local');
-DECLARE v_tiene_receta INT DEFAULT 0;
-DECLARE v_insuficientes INT DEFAULT 0;
-DECLARE v_nombre_insumo VARCHAR(120);
-DECLARE v_stock_actual DECIMAL(10,3);
-DECLARE v_requerido DECIMAL(10,3);
+    DECLARE v_tipo_orden ENUM('linea', 'local');
+    DECLARE v_tiene_receta INT DEFAULT 0;
+    DECLARE v_insuficientes INT DEFAULT 0;
+    DECLARE v_nombre_insumo VARCHAR(120);
+    DECLARE v_stock_actual DECIMAL(10, 3);
+    DECLARE v_requerido DECIMAL(10, 3);
 
-SELECT tipo_orden
-INTO v_tipo_orden
-FROM ordenes
-WHERE id_orden = NEW.id_orden;
+    SELECT tipo_orden
+    INTO v_tipo_orden
+    FROM ordenes
+    WHERE id_orden = NEW.id_orden;
 
-SELECT COUNT(*)
-INTO v_tiene_receta
-FROM recetas
-WHERE id_platillo = NEW.id_platillo;
+    SELECT COUNT(*)
+    INTO v_tiene_receta
+    FROM recetas
+    WHERE id_platillo = NEW.id_platillo;
 
--- Escenario negativo B: receta en canal online
-IF v_tipo_orden = 'linea' AND v_tiene_receta > 0 THEN
-    SIGNAL SQLSTATE '45000'
-    SET MESSAGE_TEXT = 'No se permiten platillos con receta en ordenes del canal en linea';
-END IF;
+    -- Escenario negativo B: receta en canal online
+    IF v_tipo_orden = 'linea' AND v_tiene_receta > 0 THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'No se permiten platillos con receta en ordenes del canal en linea';
+    END IF;
 
--- Escenario negativo A: verificar si algún insumo no tiene stock suficiente
-SELECT COUNT(*)
-INTO v_insuficientes
-FROM recetas as r
-JOIN inventario as i ON i.id_inventario = r.id_inventario
-WHERE r.id_platillo = NEW.id_platillo
-AND i.stock < (r.cantidad * NEW.cantidad);
-
-IF v_insuficientes > 0 THEN
-    SELECT i.nombre, i.stock, (r.cantidad * NEW.cantidad)
-    INTO v_nombre_insumo, v_stock_actual, v_requerido
-    FROM recetas as r
-    JOIN inventario as i ON i.id_inventario = r.id_inventario
+    -- Escenario negativo A: stock insuficiente
+    SELECT COUNT(*)
+    INTO v_insuficientes
+    FROM recetas r
+    JOIN inventario i ON i.id_inventario = r.id_inventario
     WHERE r.id_platillo = NEW.id_platillo
-    AND i.stock < (r.cantidad * NEW.cantidad)
-    LIMIT 1;
+      AND i.stock < (r.cantidad * NEW.cantidad);
 
-    SIGNAL SQLSTATE '45000'
-    SET MESSAGE_TEXT = CONCAT(
-        'Stock insuficiente para ', v_nombre_insumo, ': disponible ', v_stock_actual, ' requerido ', (r.cantidad * NEW.cantidad)
-    );
-END IF;
+    IF v_insuficientes > 0 THEN
+        SELECT i.nombre, i.stock, (r.cantidad * NEW.cantidad)
+        INTO v_nombre_insumo, v_stock_actual, v_requerido
+        FROM recetas r
+        JOIN inventario i ON i.id_inventario = r.id_inventario
+        WHERE r.id_platillo = NEW.id_platillo
+          AND i.stock < (r.cantidad * NEW.cantidad)
+        LIMIT 1;
 
--- Se descuenta del inventario según la receta y cantidad vendida
-UPDATE inventario as i
-JOIN recetas as r ON r.id_inventario = i.id_inventario
-SET i.stock = i.stock - (r.cantidad * NEW.cantidad)
-WHERE r.id_platillo = NEW.id_platillo;
-END$$
-DELIMITER ;
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = CONCAT(
+            'Stock insuficiente para ', v_nombre_insumo,
+            ': disponible ', v_stock_actual,
+            ' requerido ', v_requerido
+        );
+    END IF;
 
+    -- Descuento de inventario según receta y cantidad vendida
+    UPDATE inventario i
+    JOIN recetas r ON r.id_inventario = i.id_inventario
+    SET i.stock = i.stock - (r.cantidad * NEW.cantidad)
+    WHERE r.id_platillo = NEW.id_platillo;
+END;
 -- ============================================================
 -- TRIGGER 2 (AFTER INSERT en detalle_ordenes):
 -- Escenario positivo: Se registra en auditoria el detalle 
