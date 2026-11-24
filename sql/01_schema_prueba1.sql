@@ -212,20 +212,19 @@ JOIN
     empleados e ON u.id_empleado = e.id_empleado;
 
 -- 12. Consulta para obtener la auditoría de las últimas 24 horas
-SELECT 
+SELECT
     a.id_auditoria,
     a.fecha_hora,
     a.usuario,
     a.tabla,
     a.accion,
     a.detalles
-FROM 
+FROM
     auditoria a
-WHERE 
-    a.fecha_hora >= DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 24 HOUR)
-ORDER BY 
+WHERE
+    a.fecha_hora >= TIMESTAMPADD(HOUR, -24, NOW())
+ORDER BY
     a.fecha_hora DESC;
-
 -- 13. Consulta para obtener el inventario total y el stock mínimo de todos los productos
 SELECT 
     i.nombre AS nombre_insumo,
