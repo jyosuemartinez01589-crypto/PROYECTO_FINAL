@@ -1,12 +1,12 @@
 -- ============================================================
 -- TAQUERIA — 04_triggers.sql
 -- Guardar en UTF-8.
- --Escenario positivo: al insertar un detalle, el stock se 
- --descuenta y la auditoría registra el cambio.
+ -- Escenario positivo: al insertar un detalle, el stock se 
+ -- descuenta y la auditoría registra el cambio.
 -- ============================================================
 
 USE taqueria;
-SET NAMES utf8mb4
+SET NAMES utf8mb4;
 
 
 -- ============================================================
@@ -112,8 +112,8 @@ END$$
 -- ============================================================
 -- TRIGGER 3 (AFTER UPDATE en ordenes):
 -- Escenario positivo C: cancelar venta devuelve stock y audita.
---cuando una orden pasa a 'cancelado' estando en otro estado, 
---devuelve el stock y registra la cancelación en auditoria.
+-- cuando una orden pasa a 'cancelado' estando en otro estado, 
+-- devuelve el stock y registra la cancelación en auditoria.
 -- ============================================================
 CREATE DEFINER = 'trigger_runner'@'localhost' TRIGGER trg_ordenes_au_cancelar_stock_auditoria
 AFTER UPDATE ON ordenes

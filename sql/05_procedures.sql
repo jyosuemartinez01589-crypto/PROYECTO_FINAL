@@ -5,11 +5,11 @@
 -- 
 -- ==========================================
 -- Siete reportes y dos procesos que modifican datos 
---(cerrar caja y registrar pagos).
+-- (cerrar caja y registrar pagos).
 USE taqueria;
 
 -- ========================================== 
---P1: RESUMEN DEL DASHBOARD
+-- P1: RESUMEN DEL DASHBOARD
 -- Se calculan siete números sueltos para la pantalla principal:
 -- ventas y total de hoy, ventas y total del mes, órdenes activas,
 -- insumos con stock bajo y ticket promedio del mes.
@@ -663,13 +663,13 @@ DELIMITER ;
 -- ============================================================
 -- PRUEBAS RÁPIDAS (con los datos de 02_seed.sql)
 -- ============================================================
---CALL sp_reporte_resumen_dashboard(@vh, @ih, @vm, @im, @oa, @sb, @tm);
---SELECT @vh AS ventas_hoy, @ih AS ingreso_hoy, @vm AS ventas_mes,
---@im AS ingreso_mes, @oa AS ordenes_activas,
---@sb AS insumos_stock_bajo, @tm AS ticket_mes;
+-- CALL sp_reporte_resumen_dashboard(@vh, @ih, @vm, @im, @oa, @sb, @tm);
+-- SELECT @vh AS ventas_hoy, @ih AS ingreso_hoy, @vm AS ventas_mes,
+-- @im AS ingreso_mes, @oa AS ordenes_activas,
+-- @sb AS insumos_stock_bajo, @tm AS ticket_mes;
 
---CALL sp_reporte_ventas_periodo('2026-11-16', '2026-11-21');
---CALL sp_reporte_top_platillos('2026-11-16', '2026-11-21', 5);
+-- CALL sp_reporte_ventas_periodo('2026-11-16', '2026-11-21');
+-- CALL sp_reporte_top_platillos('2026-11-16', '2026-11-21', 5);
 -- CALL sp_reporte_stock_bajo();                                     -- debe salir el cilantro
 -- CALL sp_reporte_ventas_empleado('2026-11-16', '2026-11-21');
 -- CALL sp_reporte_consumo_insumos('2026-11-16', '2026-11-21');

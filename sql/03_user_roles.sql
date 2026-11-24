@@ -109,13 +109,15 @@ GRANT SELECT (id_cliente, nombre, email, password_hash)
     ON taqueria.clientes
     TO 'app_login'@'localhost';
 
---11) trigger_runner: tiene DEFINER de los triggers para 
---validar/descontar/devolver stock y escribir en auditoria.
+-- 11) trigger_runner: tiene DEFINER de los triggers para 
+-- validar/descontar/devolver stock y escribir en auditoria.
 GRANT SELECT, UPDATE ON taqueria.inventario 
     TO 'trigger_runner'@'localhost';
 GRANT SELECT ON taqueria.recetas 
     TO 'trigger_runner'@'localhost';
 GRANT SELECT ON taqueria.ordenes 
+    TO 'trigger_runner'@'localhost';
+GRANT SELECT ON taqueria.detalle_ordenes 
     TO 'trigger_runner'@'localhost';
 GRANT SELECT ON taqueria.platillos 
     TO 'trigger_runner'@'localhost';
