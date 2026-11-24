@@ -668,8 +668,8 @@ DELIMITER ;
 --@im AS ingreso_mes, @oa AS ordenes_activas,
 --@sb AS insumos_stock_bajo, @tm AS ticket_mes;
 
-CALL sp_reporte_ventas_periodo('2026-11-16', '2026-11-21');
--- CALL sp_reporte_top_platillos('2026-11-16', '2026-11-21', 5);
+--CALL sp_reporte_ventas_periodo('2026-11-16', '2026-11-21');
+--CALL sp_reporte_top_platillos('2026-11-16', '2026-11-21', 5);
 -- CALL sp_reporte_stock_bajo();                                     -- debe salir el cilantro
 -- CALL sp_reporte_ventas_empleado('2026-11-16', '2026-11-21');
 -- CALL sp_reporte_consumo_insumos('2026-11-16', '2026-11-21');
