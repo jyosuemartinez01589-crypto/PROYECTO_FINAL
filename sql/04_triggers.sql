@@ -164,3 +164,9 @@ SELECT
 FROM information_schema.TRIGGERS
 WHERE TRIGGER_SCHEMA = 'taqueria'
 ORDER BY TRIGGER_NAME;
+
+SHOW TRIGGERS LIKE 'detalle_ordenes';
+
+use taqueria;
+
+show TRIGGERS;
