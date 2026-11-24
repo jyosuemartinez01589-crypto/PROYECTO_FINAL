@@ -13,6 +13,7 @@ DROP USER IF EXISTS 'app_cajero'@'localhost';
 DROP USER IF EXISTS 'app_cocinero'@'localhost';
 DROP USER IF EXISTS 'app_auditor'@'localhost';
 DROP USER IF EXISTS 'app_portal_cliente'@'localhost';
+DROP USER IF EXISTS 'trigger_runner'@'localhost';
 
 -- 2) Crear usuarios con contraseña fuerte
 -- En producción: usa variables de entorno, NUNCA hardcodees en el repo.
@@ -30,6 +31,8 @@ CREATE USER 'app_auditor'@'localhost'
     IDENTIFIED BY 'Aud1t_Taqueria_2026!';
 CREATE USER 'app_portal_cliente'@'localhost'
     IDENTIFIED BY 'Cl13nt3_Taqueria_2026!';
+CREATE USER 'trigger_runner'@'localhost'
+    IDENTIFIED BY 'Tr1gg3r_Taqueria_2026!';
 
 -- 3) Vista pública para el portal (debe existir antes del GRANT)
 CREATE OR REPLACE VIEW taqueria.v_catalogo_online AS
@@ -106,10 +109,23 @@ GRANT SELECT (id_cliente, nombre, email, password_hash)
     ON taqueria.clientes
     TO 'app_login'@'localhost';
 
--- 11) Aplicar cambios
+--11) trigger_runner: tiene DEFINER de los triggers para 
+--validar/descontar/devolver stock y escribir en auditoria.
+GRANT SELECT, UPDATE ON taqueria.inventario 
+    TO 'trigger_runner'@'localhost';
+GRANT SELECT ON taqueria.recetas 
+    TO 'trigger_runner'@'localhost';
+GRANT SELECT ON taqueria.ordenes 
+    TO 'trigger_runner'@'localhost';
+GRANT SELECT ON taqueria.platillos 
+    TO 'trigger_runner'@'localhost';
+GRANT INSERT ON taqueria.auditoria 
+    TO 'trigger_runner'@'localhost';
+
+-- 12) Aplicar cambios
 FLUSH PRIVILEGES;
 
--- 12) Verificación
+-- 13) Verificación
 SHOW GRANTS FOR 'app_cajero'@'localhost';
 SHOW GRANTS FOR 'app_auditor'@'localhost';
 SHOW GRANTS FOR 'app_login'@'localhost';
