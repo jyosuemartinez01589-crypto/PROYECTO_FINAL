@@ -348,7 +348,7 @@ CALL sp_reporte_platillos_sin_venta('2026-11-16', '2026-11-21');
 INSERT INTO detalle_ordenes (id_orden, id_platillo, cantidad, precio_unitario, subtotal)
 VALUES (11, 1, 1, 18.00, 18.00);
 
--- QA-N02 (Trigger): Stock insuficiente en frontera (Cilantro = 0.800 kg, pide 0.805 kg) -> SQLSTATE 45000
+-- QA-N02 (Trigger): Stock insuficiente en frontera (Cilantro = 0.800 kg, pide 0.805 kg) -> SQLSTATE 45000.
 INSERT INTO detalle_ordenes (id_orden, id_platillo, cantidad, precio_unitario, subtotal)
 VALUES (13, 1, 161, 18.00, 2898.00);
 
