@@ -42,7 +42,6 @@ BEGIN
         SIGNAL SQLSTATE '45000'
             SET MESSAGE_TEXT = 'No se permiten platillos con receta en ordenes del canal en linea';
     END IF;
-
     -- Escenario negativo A: verificar si algún insumo no tiene stock suficiente
     SELECT COUNT(*)
       INTO v_insuficientes
@@ -61,8 +60,8 @@ BEGIN
          LIMIT 1;
 
         SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = CONCAT(
-                'Stock insuficiente para "', v_nombre_insumo,'": disponible ', v_stock_actual,', requerido ', v_requerido
+            SET MESSAGE_TEXT = CONCAT (
+                'Stock insuficiente para', v_nombre_insumo,': disponible ', v_stock_actual,' requerido ', v_requerido
             );
     END IF;
 
