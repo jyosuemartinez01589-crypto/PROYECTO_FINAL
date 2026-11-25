@@ -163,7 +163,7 @@ WHERE
     c.estado = 'pendiente';
 
 -- 10. Consulta para obtener las compras recibidas junto con el inventario actualizado
-SELECT 
+SELECT
     c.folio AS folio,
     c.id_compra,
     c.id_proveedor,
@@ -178,19 +178,16 @@ SELECT
     dc.cantidad,
     dc.precio_unitario,
     dc.subtotal
-FROM 
+FROM
     compras c
-JOIN 
+JOIN
+    proveedores p ON c.id_proveedor = p.id_proveedor
+JOIN
     detalle_compras dc ON c.id_compra = dc.id_compra
-JOIN 
+JOIN
     inventario i ON dc.id_inventario = i.id_inventario
-WHERE 
-    c.id_compra IN (
-        SELECT id_compra
-        FROM compras
-        WHERE estado = 'recibida'
-    );
-
+WHERE
+    c.estado = 'recibida';
 -- 11. Consulta para obtener los roles y sus usuarios asociados
 SELECT 
     r.id_rol,
@@ -290,26 +287,29 @@ WHERE
     o.tipo_orden = 'local';
 
 -- 17. Consulta para obtener las órdenes en línea con el nombre del cliente y el repartidor
-SELECT 
+-- Órdenes en línea con su cliente y repartidor
+SELECT
     o.folio AS folio,
     o.id_orden,
     o.id_cliente,
     c.nombre AS nombre_cliente,
     o.id_empleado,
     e.nombre AS nombre_empleado,
-    o.id_repartidor,
+    pl.id_repartidor,
     r.nombre AS nombre_repartidor,
     o.tipo_orden,
     o.estado,
     o.total,
     o.fecha_hora
-FROM 
+FROM
     ordenes o
-LEFT JOIN 
+LEFT JOIN
     clientes c ON o.id_cliente = c.id_cliente
-LEFT JOIN 
+LEFT JOIN
     empleados e ON o.id_empleado = e.id_empleado
-LEFT JOIN 
-    repartidores r ON o.id_repartidor = r.id_repartidor
-WHERE 
+LEFT JOIN
+    pedidos_en_linea pl ON o.id_orden = pl.id_orden
+LEFT JOIN
+    empleados r ON pl.id_repartidor = r.id_empleado
+WHERE
     o.tipo_orden = 'linea';

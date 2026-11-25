@@ -1,7 +1,3 @@
-
-
-Icono de SQL
-06_tests_v2
 -- ============================================================
 -- TAQUERIA — 06_tests_v2.sql
 -- Suite Integral de Pruebas QA (Sencillas, Intermedias y Avanzadas)
