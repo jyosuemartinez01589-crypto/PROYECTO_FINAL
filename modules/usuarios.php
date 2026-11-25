@@ -8,6 +8,8 @@ if (session_status() === PHP_SESSION_NONE) {
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/helpers.php';
 require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../includes/csrf.php';
+require_once __DIR__ . '/../includes/validacion.php';
 
 requerirLogin('modules/auth/login.php');
 
@@ -26,8 +28,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $idEmpleado = (int) ($_POST['id_empleado'] ?? 0);
     $idRol      = (int) ($_POST['id_rol'] ?? 0);
 
-    if ($username === '' || strlen($password) < 6 || $idEmpleado <= 0 || $idRol <= 0) {
-        $error = 'Completa todos los campos (la contraseña debe tener al menos 6 caracteres).';
+    $errorPassword = validarPassword($password);
+
+    if (!csrfValido($_POST['csrf'] ?? null)) {
+        $error = 'La sesión del formulario expiró. Intenta de nuevo.';
+    } elseif ($username === '' || $idEmpleado <= 0 || $idRol <= 0) {
+        $error = 'Completa todos los campos.';
+    } elseif (!validarUsername($username)) {
+        $error = 'El usuario debe tener de 3 a 50 caracteres: letras, números, punto, guion o guion bajo.';
+    } elseif ($errorPassword !== null) {
+        $error = $errorPassword;
     } else {
         try {
             // Aquí PHP genera el hash único automáticamente para este usuario
@@ -87,6 +97,7 @@ $roles = $pdo->query(
         <?php endif; ?>
 
         <form method="POST" class="space-y-4">
+            <?= csrfCampo() ?>
             <div>
                 <label class="block text-sm font-medium text-slate-700 mb-1">Empleado</label>
                 <select name="id_empleado" required class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
@@ -116,7 +127,7 @@ $roles = $pdo->query(
 
             <div>
                 <label class="block text-sm font-medium text-slate-700 mb-1">Contraseña</label>
-                <input type="password" name="password" required minlength="6" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
+                <input type="password" name="password" required minlength="8" maxlength="72" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
             </div>
 
             <button type="submit" class="w-full rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-sm font-medium py-2.5">
@@ -125,4 +136,4 @@ $roles = $pdo->query(
         </form>
     </div>
 </body>
-</html>
+</html>

@@ -1,32 +1,40 @@
 <?php
 // modules/auth/login.php
 
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
-
 require_once __DIR__ . '/../../includes/auth.php';
 require_once __DIR__ . '/../../includes/helpers.php';
+require_once __DIR__ . '/../../includes/csrf.php';
+
+iniciarSesionSegura();
 
 if (estaLogueado()) {
     redirect('../../index.php');
 }
 
 $error = null;
-$usernameIngresado = '';
+$identificadorIngresado = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $usernameIngresado = (string) ($_POST['username'] ?? '');
-    $passwordIngresado = (string) ($_POST['password'] ?? '');
+    $identificadorIngresado = (string) ($_POST['username'] ?? '');
+    $passwordIngresado      = (string) ($_POST['password'] ?? '');
 
-    $resultado = intentarLogin($usernameIngresado, $passwordIngresado);
+    if (!csrfValido($_POST['csrf'] ?? null)) {
+        $error = 'La sesión del formulario expiró. Intenta de nuevo.';
+    } else {
+        try {
+            $resultado = intentarLogin($identificadorIngresado, $passwordIngresado);
 
-    if ($resultado['ok']) {
-        setFlash('success', 'Bienvenido, ' . usuarioActual() . '.');
-        redirect('../../index.php');
+            if ($resultado['ok']) {
+                setFlash('success', 'Bienvenido, ' . usuarioActual() . '.');
+                redirect('../../index.php');
+            }
+
+            $error = $resultado['error'];
+        } catch (Throwable $e) {
+            error_log('[taqueria] login: ' . $e->getMessage());
+            $error = 'No se pudo iniciar sesión por un problema del sistema. Intenta más tarde.';
+        }
     }
-
-    $error = $resultado['error'];
 }
 
 $flash = getFlash();
@@ -47,7 +55,7 @@ $flash = getFlash();
         </div>
 
         <?php if ($flash): ?>
-            <div class="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-sm text-amber-800">
+            <div class="mb-4 rounded-xl border p-3.5 text-sm <?= $flash['tipo'] === 'success' ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-amber-200 bg-amber-50 text-amber-800' ?>">
                 <?= e($flash['mensaje']) ?>
             </div>
         <?php endif; ?>
@@ -58,10 +66,12 @@ $flash = getFlash();
             </div>
         <?php endif; ?>
 
-        <form method="POST" action="" class="space-y-4">
+        <form method="POST" action="" class="space-y-4" autocomplete="on">
+            <?= csrfCampo() ?>
+
             <div>
                 <label for="username" class="block text-sm font-medium text-slate-700 mb-1">
-                    Usuario
+                    Usuario o correo
                 </label>
                 <input
                     id="username"
@@ -69,9 +79,12 @@ $flash = getFlash();
                     type="text"
                     required
                     autofocus
-                    value="<?= e($usernameIngresado) ?>"
+                    maxlength="120"
+                    autocomplete="username"
+                    value="<?= e($identificadorIngresado) ?>"
                     class="w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:border-amber-600 focus:outline-none"
                 >
+                <p class="text-xs text-slate-400 mt-1">Personal: tu usuario. Clientes: tu correo.</p>
             </div>
 
             <div>
@@ -83,6 +96,7 @@ $flash = getFlash();
                     name="password"
                     type="password"
                     required
+                    autocomplete="current-password"
                     class="w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:border-amber-600 focus:outline-none"
                 >
             </div>
@@ -94,6 +108,11 @@ $flash = getFlash();
                 Entrar
             </button>
         </form>
+
+        <p class="text-sm text-slate-500 mt-6 text-center">
+            ¿Eres cliente y no tienes cuenta?
+            <a href="register.php" class="text-amber-700 font-medium hover:underline">Regístrate</a>
+        </p>
     </div>
 </body>
 </html>

@@ -3,6 +3,11 @@
 
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/helpers.php';
+require_once __DIR__ . '/session.php';
+require_once __DIR__ . '/permisos.php';
+
+const LOGIN_MAX_INTENTOS = 5;   // fallos permitidos...
+const LOGIN_VENTANA_MIN  = 15;  // ...dentro de esta ventana (minutos)
 
 function estaLogueado(): bool
 {
@@ -19,6 +24,11 @@ function rolActual(): string
     return (string) ($_SESSION['rol'] ?? '');
 }
 
+function esCliente(): bool
+{
+    return ($_SESSION['tipo'] ?? '') === 'cliente';
+}
+
 function requerirLogin(string $loginUrl = 'modules/auth/login.php'): void
 {
     if (!estaLogueado()) {
@@ -26,69 +36,208 @@ function requerirLogin(string $loginUrl = 'modules/auth/login.php'): void
     }
 }
 
-function intentarLogin(string $username, string $password): array
+/** Exige que el rol de la sesión esté en la lista; si no, regresa al dashboard. */
+function requerirRol(array|string $roles): void
 {
-    $usernameLimpio = trim($username);
+    requerirLogin();
 
-    if ($usernameLimpio === '' || $password === '') {
-        return [
-            'ok'    => false,
-            'error' => 'Ingresa tu usuario y contraseña.',
-        ];
+    if (!in_array(rolActual(), (array) $roles, true)) {
+        setFlash('warning', 'No tienes permiso para abrir esa sección.');
+        redirect('index.php?mod=dashboard');
+    }
+}
+
+function puedeAcceder(string $modulo): bool
+{
+    return estaLogueado() && puedeAccederARol($modulo, rolActual());
+}
+
+/**
+ * Conexión MySQL con el usuario que corresponde al rol de la sesión
+ * (principio de mínimo privilegio) y con @usuario_app para la auditoría.
+ */
+function conexionApp(): PDO
+{
+    $pdo = conectarSegunRol(rolActual());
+
+    if (!esCliente() && usuarioActual() !== '') {
+        $pdo->prepare('SET @usuario_app = :u')->execute([':u' => usuarioActual()]);
+    }
+
+    return $pdo;
+}
+
+function ipCliente(): string
+{
+    return substr((string) ($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0'), 0, 45);
+}
+
+/** Hash de relleno para que el tiempo de respuesta no delate si el usuario existe. */
+function hashSenuelo(): string
+{
+    static $hash = null;
+
+    return $hash ??= password_hash('senuelo-sin-uso', PASSWORD_DEFAULT);
+}
+
+function loginBloqueado(PDO $pdo, string $ident, string $ip): bool
+{
+    try {
+        $stmt = $pdo->prepare(
+            'SELECT COUNT(*) FROM login_intentos
+              WHERE identificador = :i AND ip = :ip AND exito = 0
+                AND fecha_hora >= (NOW() - INTERVAL ' . LOGIN_VENTANA_MIN . ' MINUTE)'
+        );
+        $stmt->execute([':i' => $ident, ':ip' => $ip]);
+
+        return (int) $stmt->fetchColumn() >= LOGIN_MAX_INTENTOS;
+    } catch (PDOException $e) {
+        // 42S02 = la tabla aún no existe (falta ejecutar sql/09_*.sql).
+        if ($e->getCode() === '42S02') {
+            return false;
+        }
+        throw $e;
+    }
+}
+
+function registrarIntentoLogin(PDO $pdo, string $ident, string $ip, bool $exito): void
+{
+    try {
+        $pdo->prepare('INSERT INTO login_intentos (identificador, ip, exito) VALUES (:i, :ip, :e)')
+            ->execute([':i' => $ident, ':ip' => $ip, ':e' => $exito ? 1 : 0]);
+
+        if ($exito) {
+            // Un acceso correcto borra los fallos previos y limpia lo viejo.
+            $pdo->prepare('DELETE FROM login_intentos WHERE identificador = :i AND ip = :ip AND exito = 0')
+                ->execute([':i' => $ident, ':ip' => $ip]);
+            $pdo->exec('DELETE FROM login_intentos WHERE fecha_hora < (NOW() - INTERVAL 30 DAY)');
+        }
+    } catch (PDOException $e) {
+        if ($e->getCode() !== '42S02') {
+            throw $e;
+        }
+    }
+}
+
+function buscarStaff(PDO $pdo, string $username): ?array
+{
+    $stmt = $pdo->prepare(
+        'SELECT u.id_usuario, u.username, u.password_hash, u.id_empleado,
+                u.activo AS usuario_activo,
+                r.nombre AS rol, r.nivel_acceso, r.activo AS rol_activo
+           FROM usuarios u
+           JOIN roles r ON r.id_rol = u.id_rol
+          WHERE u.username = :username
+          LIMIT 1'
+    );
+    $stmt->execute([':username' => $username]);
+    $fila = $stmt->fetch();
+
+    return $fila ?: null;
+}
+
+function buscarCliente(PDO $pdo, string $email): ?array
+{
+    $stmt = $pdo->prepare(
+        'SELECT id_cliente, nombre, email, password_hash
+           FROM clientes
+          WHERE email = :e
+          LIMIT 1'
+    );
+    $stmt->execute([':e' => $email]);
+    $fila = $stmt->fetch();
+
+    return $fila ?: null;
+}
+
+/**
+ * Inicia sesión. Si el identificador contiene "@" se trata de un cliente
+ * del portal (tabla clientes); si no, de personal (tabla usuarios).
+ */
+function intentarLogin(string $identificador, string $password): array
+{
+    $ident = mb_substr(mb_strtolower(trim($identificador)), 0, 120);
+
+    if ($ident === '' || $password === '') {
+        return ['ok' => false, 'error' => 'Ingresa tu usuario y contraseña.'];
+    }
+
+    $generico = ['ok' => false, 'error' => 'Usuario o contraseña incorrectos.'];
+
+    if (strlen($password) > 1024) {
+        return $generico;
     }
 
     $pdo = getLoginDB();
+    $ip  = ipCliente();
 
-    $sql = 'SELECT u.id_usuario,
-                   u.username,
-                   u.password_hash,
-                   u.id_empleado,
-                   u.activo AS usuario_activo,
-                   r.nombre AS rol,
-                   r.nivel_acceso,
-                   r.activo AS rol_activo
-              FROM usuarios u
-              JOIN roles r ON r.id_rol = u.id_rol
-             WHERE u.username = :username
-             LIMIT 1';
-
-    $stmt = $pdo->prepare($sql);
-    $stmt->execute([':username' => $usernameLimpio]);
-    $usuario = $stmt->fetch();
-
-    if (!$usuario || !password_verify($password, (string) $usuario['password_hash'])) {
+    if (loginBloqueado($pdo, $ident, $ip)) {
         return [
             'ok'    => false,
-            'error' => 'Usuario o contraseña incorrectos.',
+            'error' => 'Demasiados intentos fallidos. Espera ' . LOGIN_VENTANA_MIN . ' minutos e inténtalo de nuevo.',
         ];
     }
 
-    if ((int) $usuario['usuario_activo'] !== 1 || (int) $usuario['rol_activo'] !== 1) {
-        return [
-            'ok'    => false,
-            'error' => 'Tu cuenta o rol se encuentra inactivo.',
+    $cliente  = str_contains($ident, '@');
+    $registro = $cliente ? buscarCliente($pdo, $ident) : buscarStaff($pdo, $ident);
+
+    $hashReal = is_array($registro)
+        && is_string($registro['password_hash'] ?? null)
+        && $registro['password_hash'] !== '';
+
+    $passOk = password_verify($password, $hashReal ? $registro['password_hash'] : hashSenuelo());
+
+    if (!$hashReal || !$passOk) {
+        registrarIntentoLogin($pdo, $ident, $ip, false);
+
+        return $generico;
+    }
+
+    if ($cliente) {
+        $datos = [
+            'usuario_id'   => (int) $registro['id_cliente'],
+            'username'     => (string) $registro['nombre'],
+            'id_empleado'  => 0,
+            'rol'          => 'cliente',
+            'nivel_acceso' => 0,
+            'tipo'         => 'cliente',
+        ];
+    } else {
+        if ((int) $registro['usuario_activo'] !== 1 || (int) $registro['rol_activo'] !== 1) {
+            return ['ok' => false, 'error' => 'Tu cuenta o rol se encuentra inactivo.'];
+        }
+
+        $rol = strtolower(trim((string) $registro['rol']));
+
+        if (!in_array($rol, ROLES_STAFF, true)) {
+            return ['ok' => false, 'error' => 'Tu rol no tiene un panel configurado. Contacta al administrador.'];
+        }
+
+        $datos = [
+            'usuario_id'   => (int) $registro['id_usuario'],
+            'username'     => (string) $registro['username'],
+            'id_empleado'  => (int) $registro['id_empleado'],
+            'rol'          => $rol,
+            'nivel_acceso' => (int) $registro['nivel_acceso'],
+            'tipo'         => 'staff',
         ];
     }
+
+    registrarIntentoLogin($pdo, $ident, $ip, true);
 
     session_regenerate_id(true);
+    unset($_SESSION['csrf']);
 
-    $_SESSION['usuario_id']   = (int) $usuario['id_usuario'];
-    $_SESSION['username']     = (string) $usuario['username'];
-    $_SESSION['id_empleado']  = (int) $usuario['id_empleado'];
-    $_SESSION['rol']          = strtolower(trim((string) $usuario['rol']));
-    $_SESSION['nivel_acceso'] = (int) $usuario['nivel_acceso'];
+    foreach ($datos as $clave => $valor) {
+        $_SESSION[$clave] = $valor;
+    }
 
-    return [
-        'ok'    => true,
-        'error' => null,
-    ];
+    return ['ok' => true, 'error' => null];
 }
 
 function cerrarSesion(): void
 {
-    if (session_status() === PHP_SESSION_NONE) {
-        session_start();
-    }
+    iniciarSesionSegura();
 
     $_SESSION = [];
 
