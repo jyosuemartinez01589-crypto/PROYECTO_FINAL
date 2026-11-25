@@ -404,3 +404,120 @@ VALUES ('V-HACK', 11, 2, 1.00);                                -- FAIL esperado 
 SELECT * FROM auditoria LIMIT 10;                              -- PASS (Solo lectura global)
 UPDATE auditoria SET accion = 'MODIFICADO';                    -- FAIL esperado (Inmutabilidad de bitácora)
 */
+
+
+
+
+USE taqueria;
+
+-- 1. Asegurar que exista el rol 'admin'
+INSERT INTO roles (nombre, descripcion, nivel_acceso, activo)
+VALUES ('admin', 'Administrador del sistema', 10, 1)
+ON DUPLICATE KEY UPDATE
+    descripcion = VALUES(descripcion),
+    nivel_acceso = VALUES(nivel_acceso),
+    activo = 1;
+
+-- 2. Insertar el usuario 'admin' vinculado a un empleado existente
+-- Contraseña: Admin1234!
+INSERT INTO usuarios (username, password_hash, id_empleado, id_rol, activo)
+SELECT
+    'admin',
+    '$2y$10$8K1p/a0dL1LXMw0v5G3e.e9qR5yZ6X7mN8oP9qR0sT1uV2wX3yZ4a',
+    e.id_empleado,
+    r.id_rol,
+    1
+FROM empleados e
+CROSS JOIN roles r
+WHERE r.nombre = 'admin'
+ORDER BY e.id_empleado ASC
+LIMIT 1
+ON DUPLICATE KEY UPDATE
+    password_hash = VALUES(password_hash),
+    id_rol = VALUES(id_rol),
+    activo = 1;
+
+
+    USE taqueria;
+
+INSERT INTO roles (nombre, descripcion, nivel_acceso, activo)
+VALUES ('admin', 'Administrador del sistema', 10, 1)
+ON DUPLICATE KEY UPDATE
+    descripcion = VALUES(descripcion),
+    nivel_acceso = VALUES(nivel_acceso),
+    activo = 1;
+
+SELECT * FROM roles WHERE nombre = 'admin';
+
+USE taqueria;
+SHOW TRIGGERS LIKE 'roles';
+GRANT TRIGGER ON taqueria.* TO 'trigger_runner'@'localhost';
+FLUSH PRIVILEGES;
+
+
+
+--------------------------
+INSERT INTO roles (nombre, descripcion, nivel_acceso, activo)
+VALUES ('admin', 'Administrador del sistema', 10, 1)
+ON DUPLICATE KEY UPDATE
+    descripcion = VALUES(descripcion),
+    nivel_acceso = VALUES(nivel_acceso),
+    activo = 1;
+
+
+USE taqueria;
+
+GRANT SELECT, INSERT, TRIGGER ON taqueria.* TO 'trigger_runner'@'localhost';
+FLUSH PRIVILEGES;
+USE taqueria;
+
+INSERT INTO roles (nombre, descripcion, nivel_acceso, activo)
+VALUES ('admin', 'Administrador del sistema', 10, 1)
+ON DUPLICATE KEY UPDATE
+    descripcion = VALUES(descripcion),
+    nivel_acceso = VALUES(nivel_acceso),
+    activo = 1;
+
+INSERT INTO usuarios (username, password_hash, id_empleado, id_rol, activo)
+SELECT
+    'admin',
+    '$2y$10$8K1p/a0dL1LXMw0v5G3e.e9qR5yZ6X7mN8oP9qR0sT1uV2wX3yZ4a',
+    e.id_empleado,
+    r.id_rol,
+    1
+FROM empleados e
+INNER JOIN roles r ON r.nombre = 'admin'
+ORDER BY e.id_empleado ASC
+LIMIT 1
+ON DUPLICATE KEY UPDATE
+    password_hash = VALUES(password_hash),
+    id_rol = VALUES(id_rol),
+    activo = 1;
+
+
+USE taqueria;
+
+INSERT IGNORE INTO roles (nombre, descripcion, nivel_acceso, activo) VALUES
+('admin', 'Administrador general', 10, 1),
+('mesero', 'Atención en salón y órdenes locales', 4, 1),
+('cajero', 'Cobro de órdenes y cortes de caja', 5, 1),
+('cocinero', 'Gestión de estados en cocina', 3, 1),
+('auditor', 'Consulta de reportes y auditoría', 6, 1);
+
+INSERT INTO usuarios (username, password_hash, id_empleado, id_rol, activo)
+VALUES (
+    'admin',
+    '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi',
+    1,
+    (SELECT id_rol FROM roles WHERE nombre = 'admin' LIMIT 1),
+    1
+);
+
+
+USE taqueria;
+
+INSERT IGNORE INTO roles (nombre, descripcion, nivel_acceso, activo)
+VALUES ('admin', 'Administrador general', 10, 1);
+
+DELETE FROM usuarios WHERE username = 'admin';
+

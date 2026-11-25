@@ -1,10 +1,7 @@
 <?php
 // includes/auth.php
 
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
-
+require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/helpers.php';
 
 function estaLogueado(): bool
@@ -12,22 +9,14 @@ function estaLogueado(): bool
     return !empty($_SESSION['usuario_id']) && !empty($_SESSION['rol']);
 }
 
-function rolActual(): string
-{
-    return (string) ($_SESSION['rol'] ?? '');
-}
-
 function usuarioActual(): string
 {
     return (string) ($_SESSION['username'] ?? '');
 }
 
-function tieneRol(array $rolesPermitidos): bool
+function rolActual(): string
 {
-    if (!estaLogueado()) {
-        return false;
-    }
-    return in_array(rolActual(), $rolesPermitidos, true);
+    return (string) ($_SESSION['rol'] ?? '');
 }
 
 function requerirLogin(string $loginUrl = 'modules/auth/login.php'): void
@@ -37,29 +26,72 @@ function requerirLogin(string $loginUrl = 'modules/auth/login.php'): void
     }
 }
 
-function requerirRol(array $rolesPermitidos, string $fallbackUrl = 'index.php'): void
+function intentarLogin(string $username, string $password): array
 {
-    requerirLogin();
-    if (!tieneRol($rolesPermitidos)) {
-        setFlash('error', 'No tienes permisos para acceder a este módulo.');
-        redirect($fallbackUrl);
-    }
-}
+    $usernameLimpio = trim($username);
 
-function iniciarSesionUsuario(array $usuario): void
-{
+    if ($usernameLimpio === '' || $password === '') {
+        return [
+            'ok'    => false,
+            'error' => 'Ingresa tu usuario y contraseña.',
+        ];
+    }
+
+    $pdo = getLoginDB();
+
+    $sql = 'SELECT u.id_usuario,
+                   u.username,
+                   u.password_hash,
+                   u.id_empleado,
+                   u.activo AS usuario_activo,
+                   r.nombre AS rol,
+                   r.nivel_acceso,
+                   r.activo AS rol_activo
+              FROM usuarios u
+              JOIN roles r ON r.id_rol = u.id_rol
+             WHERE u.username = :username
+             LIMIT 1';
+
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute([':username' => $usernameLimpio]);
+    $usuario = $stmt->fetch();
+
+    if (!$usuario || !password_verify($password, (string) $usuario['password_hash'])) {
+        return [
+            'ok'    => false,
+            'error' => 'Usuario o contraseña incorrectos.',
+        ];
+    }
+
+    if ((int) $usuario['usuario_activo'] !== 1 || (int) $usuario['rol_activo'] !== 1) {
+        return [
+            'ok'    => false,
+            'error' => 'Tu cuenta o rol se encuentra inactivo.',
+        ];
+    }
+
     session_regenerate_id(true);
-    $_SESSION['usuario_id']  = $usuario['id_usuario'] ?? $usuario['id_cliente'] ?? null;
-    $_SESSION['username']    = $usuario['username'] ?? $usuario['email'] ?? '';
-    $_SESSION['nombre']      = $usuario['nombre'] ?? '';
-    $_SESSION['rol']         = strtolower((string) ($usuario['rol'] ?? ''));
-    $_SESSION['id_empleado'] = $usuario['id_empleado'] ?? null;
-    $_SESSION['usuario']     = $_SESSION['username'];
+
+    $_SESSION['usuario_id']   = (int) $usuario['id_usuario'];
+    $_SESSION['username']     = (string) $usuario['username'];
+    $_SESSION['id_empleado']  = (int) $usuario['id_empleado'];
+    $_SESSION['rol']          = strtolower(trim((string) $usuario['rol']));
+    $_SESSION['nivel_acceso'] = (int) $usuario['nivel_acceso'];
+
+    return [
+        'ok'    => true,
+        'error' => null,
+    ];
 }
 
 function cerrarSesion(): void
 {
+    if (session_status() === PHP_SESSION_NONE) {
+        session_start();
+    }
+
     $_SESSION = [];
+
     if (ini_get('session.use_cookies')) {
         $params = session_get_cookie_params();
         setcookie(
@@ -68,62 +100,10 @@ function cerrarSesion(): void
             time() - 42000,
             $params['path'],
             $params['domain'],
-            $params['secure'],
-            $params['httponly']
+            (bool) $params['secure'],
+            (bool) $params['httponly']
         );
     }
+
     session_destroy();
-}
-
-function validarCredenciales(string $username, string $password): bool
-{
-    $username = trim($username);
-    if ($username === '' || $password === '') {
-        return false;
-    }
-
-    try {
-        $dsn = 'mysql:host=localhost;dbname=taqueria;charset=utf8mb4';
-        $pdoLogin = new PDO($dsn, 'app_login', 'L0g1n_Taqueria_2026!', [
-            PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
-            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-            PDO::ATTR_EMULATE_PREPARES   => false,
-        ]);
-
-        $sql = "
-            SELECT
-                u.id_usuario,
-                u.username,
-                u.password_hash,
-                u.id_empleado,
-                u.activo AS usuario_activo,
-                e.nombre,
-                e.activo AS empleado_activo,
-                LOWER(r.nombre) AS rol,
-                r.activo AS rol_activo
-            FROM usuarios u
-            INNER JOIN empleados e ON e.id_empleado = u.id_empleado
-            INNER JOIN roles r ON r.id_rol = u.id_rol
-            WHERE u.username = :username
-            LIMIT 1
-        ";
-        $stmt = $pdoLogin->prepare($sql);
-        $stmt->execute([':username' => $username]);
-        $usuario = $stmt->fetch();
-
-        if (
-            !$usuario ||
-            (int) $usuario['usuario_activo'] !== 1 ||
-            (int) $usuario['empleado_activo'] !== 1 ||
-            (int) $usuario['rol_activo'] !== 1 ||
-            !password_verify($password, (string) $usuario['password_hash'])
-        ) {
-            return false;
-        }
-
-        iniciarSesionUsuario($usuario);
-        return true;
-    } catch (Throwable $e) {
-        return false;
-    }
 }
