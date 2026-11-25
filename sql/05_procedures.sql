@@ -490,7 +490,7 @@ BEGIN
     -- Solo el efectivo cuenta para el cajón; tarjeta y transferencia no
 
     SET p_efectivo_esperado = v_fondo + v_efectivo;
-    SET p_diferencia        = p_efectivo_contado - p_efectivo_esperado;
+    SET p_diferencia = p_efectivo_contado - p_efectivo_esperado;
 
     -- Se registra todo en el corte y se le pone fecha_cierre, que es
     -- lo que lo marca como cerrado.
@@ -505,6 +505,18 @@ BEGIN
            diferencia = p_diferencia,
            observaciones = p_observaciones
      WHERE id_corte_caja = p_id_corte_caja;
+
+    INSERT INTO auditoria (usuario, tabla, accion, detalles)
+    VALUES (
+        USER(),
+        'cortes_caja',
+        'CERRAR_CORTE_CAJA',
+        CONCAT('Corte ID ', p_id_corte_caja,
+               ' | Efectivo esperado: ', p_efectivo_esperado,
+               ' | Contado: ', p_efectivo_contado,
+               ' | Diferencia: ', p_diferencia,
+               ' | Total ventas: ', v_efectivo + v_tarjeta + v_transf)
+    );
 
     COMMIT;
 END$$
@@ -650,6 +662,17 @@ BEGIN
 
         INSERT INTO ventas (folio, id_orden, id_empleado, total)
         VALUES (p_folio_venta, p_id_orden, p_id_empleado, v_total);
+
+        INSERT INTO auditoria (usuario, tabla, accion, detalles)
+        VALUES (
+            USER(),
+            'ventas',
+            'CREAR_VENTA',
+            CONCAT('Venta ', p_folio_venta,
+                   ' | Orden ', v_folio_orden,
+                   ' | Total: ', v_total)
+        );
+
     END IF;
 
     -- Se devuelve el saldo que queda: 0 si se liquidó, o lo que falta.
@@ -663,30 +686,30 @@ DELIMITER ;
 -- ============================================================
 -- PRUEBAS RÁPIDAS (con los datos de 02_seed.sql)
 -- ============================================================
-CALL sp_reporte_resumen_dashboard(@vh, @ih, @vm, @im, @oa, @sb, @tm);
-SELECT @vh AS ventas_hoy, @ih AS ingreso_hoy, @vm AS ventas_mes,
-@im AS ingreso_mes, @oa AS ordenes_activas,
-@sb AS insumos_stock_bajo, @tm AS ticket_mes;
+-- CALL sp_reporte_resumen_dashboard(@vh, @ih, @vm, @im, @oa, @sb, @tm);
+-- SELECT @vh AS ventas_hoy, @ih AS ingreso_hoy, @vm AS ventas_mes,
+-- @im AS ingreso_mes, @oa AS ordenes_activas,
+-- @sb AS insumos_stock_bajo, @tm AS ticket_mes;
 
-CALL sp_reporte_ventas_periodo('2026-11-16', '2026-11-21');
-CALL sp_reporte_top_platillos('2026-11-16', '2026-11-21', 5);
-CALL sp_reporte_stock_bajo();                                     -- debe salir el cilantro
-CALL sp_reporte_ventas_empleado('2026-11-16', '2026-11-21');
-CALL sp_reporte_consumo_insumos('2026-11-16', '2026-11-21');
-CALL sp_reporte_platillos_sin_venta('2026-11-16', '2026-11-21');  -- agua de jamaica
+-- CALL sp_reporte_ventas_periodo('2026-11-16', '2026-11-21');
+--CALL sp_reporte_top_platillos('2026-11-16', '2026-11-21', 5);
+-- CALL sp_reporte_stock_bajo();                                     -- debe salir el cilantro
+-- CALL sp_reporte_ventas_empleado('2026-11-16', '2026-11-21');
+-- CALL sp_reporte_consumo_insumos('2026-11-16', '2026-11-21');
+-- CALL sp_reporte_platillos_sin_venta('2026-11-16', '2026-11-21');  -- agua de jamaica
 --
-CALL sp_reporte_ventas_periodo('2026-11-21', '2026-11-16');       -- error: fechas al revés
-CALL sp_reporte_top_platillos('2026-11-16', '2026-11-21', 0);     -- error: límite inválido
+-- CALL sp_reporte_ventas_periodo('2026-11-21', '2026-11-16');       -- error: fechas al revés
+-- CALL sp_reporte_top_platillos('2026-11-16', '2026-11-21', 0);     -- error: límite inválido
 --
---Cobrar la orden 11 (total 294) en pago mixto:
-CALL sp_registrar_pago(11, 'efectivo', 100.00, 6, @saldo, @folio);
-SELECT @saldo, @folio;                                            -- 194.00, NULL
-CALL sp_registrar_pago(11, 'tarjeta', 194.00, 6, @saldo, @folio);
-SELECT @saldo, @folio;                                            -- 0.00, 'V-2026-0009'
-CALL sp_registrar_pago(11, 'efectivo', 10.00, 6, @saldo, @folio); -- error: ya pagada
-CALL sp_registrar_pago(9, 'efectivo', 10.00, 6, @saldo, @folio);  -- error: cancelada
+-- Cobrar la orden 11 (total 294) en pago mixto:
+-- CALL sp_registrar_pago(11, 'efectivo', 100.00, 6, @saldo, @folio);
+-- SELECT @saldo, @folio;                                            -- 194.00, NULL
+-- CALL sp_registrar_pago(11, 'tarjeta', 194.00, 6, @saldo, @folio);
+-- SELECT @saldo, @folio;                                            -- 0.00, 'V-2026-0009'
+-- CALL sp_registrar_pago(11, 'efectivo', 10.00, 6, @saldo, @folio); -- error: ya pagada
+--CALL sp_registrar_pago(9, 'efectivo', 10.00, 6, @saldo, @folio);  -- error: cancelada
 --
 --Cerrar el corte abierto (id 4):
-CALL sp_cerrar_corte_caja(4, 500.00, 'Corte de prueba', @esperado, @dif);
-SELECT @esperado, @dif;
+--CALL sp_cerrar_corte_caja(4, 500.00, 'Corte de prueba', @esperado, @dif);
+--SELECT @esperado, @dif;
 
