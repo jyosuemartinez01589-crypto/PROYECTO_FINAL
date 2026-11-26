@@ -30,29 +30,44 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'salir
 }
 
 /* ------------------------------------------------------------------ */
-/* Módulos disponibles para el rol actual                              */
+/* Localiza el archivo de un módulo                                    */
+/* Acepta carpeta (modules/x/index.php) o archivo plano (modules/x.php) */
+/* ------------------------------------------------------------------ */
+function indexArchivoModulo(string $mod): ?string
+{
+    if ($mod === 'auth' || $mod === 'dashboards') {
+        return null;
+    }
+
+    foreach ([
+        __DIR__ . '/modules/' . $mod . '/index.php',
+        __DIR__ . '/modules/' . $mod . '.php',
+    ] as $ruta) {
+        if (is_file($ruta)) {
+            return $ruta;
+        }
+    }
+
+    return null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Módulos disponibles para el rol actual (según includes/permisos.php) */
 /* ------------------------------------------------------------------ */
 function indexModulosVisibles(): array
 {
     $lista = [];
 
-    foreach (glob(__DIR__ . '/modules/*', GLOB_ONLYDIR) ?: [] as $dir) {
-        $nombre = basename($dir);
-
-        if ($nombre === 'auth' || $nombre === 'dashboard') {
+    foreach (array_keys(MODULOS) as $nombre) {
+        if ($nombre === 'dashboard') {
             continue;
         }
-        if (!is_file($dir . '/index.php')) {
-            continue;
-        }
-        if (!puedeAcceder($nombre)) {
+        if (indexArchivoModulo($nombre) === null || !puedeAcceder($nombre)) {
             continue;
         }
 
         $lista[] = $nombre;
     }
-
-    sort($lista);
 
     return $lista;
 }
@@ -67,22 +82,16 @@ if (!preg_match('/^[a-z0-9_]+$/', $mod)) {
     $mod = 'dashboard';
 }
 
-if ($mod !== 'dashboard') {
-    $archivo = __DIR__ . '/modules/' . $mod . '/index.php';
+$archivo = indexArchivoModulo($mod);
 
-    if ($mod === 'auth' || !is_file($archivo) || !puedeAcceder($mod)) {
-        setFlash('warning', 'No tienes permiso para abrir esa sección o no existe.');
-        redirect('index.php?mod=dashboard');
-    }
-
-    // El módulo se encarga de su propia vista.
-    require $archivo;
-    exit;
+if ($mod !== 'dashboard' && ($archivo === null || !puedeAcceder($mod))) {
+    setFlash('warning', 'No tienes permiso para abrir esa sección o no existe.');
+    redirect('index.php?mod=dashboard');
 }
 
-$dashboardPropio = __DIR__ . '/modules/dashboard/index.php';
-if (is_file($dashboardPropio)) {
-    require $dashboardPropio;
+if ($archivo !== null) {
+    // El módulo se encarga de su propia vista.
+    require $archivo;
     exit;
 }
 
