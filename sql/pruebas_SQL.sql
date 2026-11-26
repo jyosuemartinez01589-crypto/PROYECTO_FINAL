@@ -404,3 +404,16 @@ VALUES ('V-HACK', 11, 2, 1.00);                                -- FAIL esperado 
 SELECT * FROM auditoria LIMIT 10;                              -- PASS (Solo lectura global)
 UPDATE auditoria SET accion = 'MODIFICADO';                    -- FAIL esperado (Inmutabilidad de bitácora)
 */
+USE taqueria;
+
+UPDATE usuarios
+SET password_hash = (
+    SELECT password_hash
+    FROM clientes
+    ORDER BY id_cliente DESC
+    LIMIT 1
+),
+activo = 1
+WHERE username = 'admin';
+
+DELETE FROM login_intentos WHERE identificador = 'admin';

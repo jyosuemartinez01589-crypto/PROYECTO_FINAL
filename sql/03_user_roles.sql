@@ -5,7 +5,7 @@
 -- Orden de carga: 01_schema.sql -> seed -> triggers -> este archivo.
 -- ============================================================
 
--- 1) Eliminar si existían (entorno de desarrollo)
+-- 1) Eliminar si existían (entorno de desarrollo)DRO
 DROP USER IF EXISTS 'app_login'@'localhost';
 DROP USER IF EXISTS 'app_admin'@'localhost';
 DROP USER IF EXISTS 'app_mesero'@'localhost';
