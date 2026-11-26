@@ -13,17 +13,30 @@ require_once __DIR__ . '/../includes/layout.php';
 
 requerirLogin('modules/auth/login.php');
 
+// Obtén el rol actual del usuario
 $rolDashboard = rolActual();
-$archivoDashboard = __DIR__ . '/dashboards/' . $rolDashboard . '.php';
 
-if (
-    !in_array($rolDashboard, array_merge(ROLES_STAFF, ['cliente']), true)
-    || !is_file($archivoDashboard)
-) {
+// Define la lista de roles que tienen un dashboard
+$rolesConDashboard = array_merge(ROLES_STAFF, ['cliente']);
+
+// Verifica si el rol del usuario tiene un dashboard configurado
+if (!in_array($rolDashboard, $rolesConDashboard, true)) {
     cerrarSesion();
     iniciarSesionSegura();
     setFlash('warning', 'Tu rol no tiene un dashboard configurado. Contacta al administrador.');
     redirect('modules/auth/login.php');
 }
 
+// Ruta al archivo del dashboard correspondiente
+$archivoDashboard = __DIR__ . '/dashboards/' . $rolDashboard . '.php';
+
+// Verifica si el archivo del dashboard existe
+if (!is_file($archivoDashboard)) {
+    cerrarSesion();
+    iniciarSesionSegura();
+    setFlash('warning', 'El dashboard para tu rol no existe. Contacta al administrador.');
+    redirect('modules/auth/login.php');
+}
+
+// Carga el archivo del dashboard
 require $archivoDashboard;
