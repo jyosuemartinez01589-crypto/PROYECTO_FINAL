@@ -1,14 +1,14 @@
 :root {
-    --rojo-fondo-1: #fff5f5;
-    --rojo-fondo-2: #ffe4e6;
-    --borde-tarjeta: #fecdd3;
-    --borde-input: #cbd5e1;
-    --foco-acento: #d97706;
-    --boton-bg: #d97706;
-    --boton-hover: #b45309;
-    --texto-principal: #0f172a;
-    --texto-secundario: #64748b;
-    --texto-ayuda: #94a3b8;
+    --fondo-1: #f5f5f5;
+    --fondo-2: #e5e5e5;
+    --borde-tarjeta: #d4d4d4;
+    --borde-input: #bdbdbd;
+    --foco-acento: #404040;
+    --boton-bg: #333333;
+    --boton-hover: #111111;
+    --texto-principal: #171717;
+    --texto-secundario: #525252;
+    --texto-ayuda: #737373;
     --blanco: #ffffff;
 }
 
@@ -20,7 +20,7 @@ body.login-page {
     margin: 0;
     min-height: 100vh;
     font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    background: linear-gradient(135deg, var(--rojo-fondo-1) 0%, var(--rojo-fondo-2) 100%);
+    background: linear-gradient(135deg, var(--fondo-1) 0%, var(--fondo-2) 100%);
     color: var(--texto-principal);
     display: flex;
     align-items: center;
@@ -51,7 +51,7 @@ body.login-page {
     border-radius: 24px;
     background: rgba(255, 255, 255, 0.75);
     border: 1px solid var(--borde-tarjeta);
-    box-shadow: 0 20px 40px -15px rgba(190, 18, 60, 0.16);
+    box-shadow: 0 20px 40px -15px rgba(0, 0, 0, 0.18);
 }
 
 .login-img {
@@ -60,6 +60,7 @@ body.login-page {
     object-fit: cover;
     border-radius: 16px;
     display: block;
+    filter: grayscale(100%);
     animation: flotarImagen 4.2s ease-in-out infinite;
 }
 
@@ -83,7 +84,6 @@ body.login-page {
     justify-content: center;
 }
 
-/* Tarjeta clásica limpia, igual que antes */
 .login-container {
     width: 100%;
     max-width: 420px;
@@ -91,7 +91,7 @@ body.login-page {
     border: 1px solid var(--borde-tarjeta);
     border-radius: 16px;
     padding: 32px 28px;
-    box-shadow: 0 18px 35px -12px rgba(15, 23, 42, 0.12);
+    box-shadow: 0 18px 35px -12px rgba(0, 0, 0, 0.16);
     animation: entrarDerecha 0.5s ease-out both;
 }
 
@@ -121,21 +121,23 @@ body.login-page {
 }
 
 .alerta-error {
-    background: #fff1f2;
-    border-color: #fecdd3;
-    color: #be123c;
+    background: #e5e5e5;
+    border-color: #737373;
+    border-left-width: 4px;
+    color: #171717;
+    font-weight: 600;
 }
 
 .alerta-exito {
-    background: #ecfdf5;
-    border-color: #a7f3d0;
-    color: #065f46;
+    background: #f5f5f5;
+    border-color: #d4d4d4;
+    color: #262626;
 }
 
 .alerta-aviso {
-    background: #fffbeb;
-    border-color: #fde68a;
-    color: #92400e;
+    background: #eeeeee;
+    border-color: #bdbdbd;
+    color: #404040;
 }
 
 .login-form {
@@ -148,7 +150,7 @@ body.login-page {
     display: block;
     font-size: 14px;
     font-weight: 500;
-    color: #334155;
+    color: #404040;
     margin-bottom: 6px;
 }
 
@@ -166,7 +168,7 @@ body.login-page {
 .campo-grupo input:focus {
     outline: none;
     border-color: var(--foco-acento);
-    box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.15);
+    box-shadow: 0 0 0 3px rgba(64, 64, 64, 0.2);
 }
 
 .campo-ayuda {
@@ -213,7 +215,6 @@ body.login-page {
     text-decoration: underline;
 }
 
-/* En escritorio: imagen a la izquierda y tarjeta más cargada a la derecha */
 @media (min-width: 900px) {
     .login-layout {
         grid-template-columns: 1.05fr 0.95fr;
