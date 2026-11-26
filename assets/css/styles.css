@@ -1,24 +1,83 @@
+/* Fondo rojo tenue con degradado suave */
 body {
     font-family: 'Arial', sans-serif;
-    background-color: #f4f4f9;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    height: 100vh;
+    background: linear-gradient(135deg, #fff5f5 0%, #ffe4e6 55%, #ffd6dc 100%);
+    min-height: 100vh;
     margin: 0;
+    padding: 24px;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #1e293b;
 }
 
+/* Contenedor principal de dos columnas en escritorio */
+.login-wrapper {
+    width: 100%;
+    max-width: 1020px;
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 32px;
+    align-items: center;
+}
+
+/* Zona visual a la izquierda (sin <img> roto para evitar íconos faltantes) */
+.login-showcase {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 16px;
+}
+
+.login-badge-animado {
+    width: 150px;
+    height: 150px;
+    border-radius: 28px;
+    background: rgba(255, 255, 255, 0.8);
+    border: 1px solid #fecdd3;
+    box-shadow: 0 18px 35px -12px rgba(190, 18, 60, 0.22);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 68px;
+    animation: flotarSuave 4s ease-in-out infinite;
+}
+
+.login-showcase h1 {
+    margin: 18px 0 6px;
+    font-size: 24px;
+    color: #881337;
+}
+
+.login-showcase p {
+    margin: 0;
+    max-width: 340px;
+    font-size: 14px;
+    color: #64748b;
+    line-height: 1.45;
+}
+
+/* Tarjeta del login */
 .login-container {
     background-color: #ffffff;
-    padding: 20px;
-    border-radius: 8px;
-    box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
-    width: 300px;
+    padding: 28px 24px;
+    border-radius: 14px;
+    border: 1px solid #fecdd3;
+    box-shadow: 0 16px 32px -12px rgba(15, 23, 42, 0.14);
+    width: 100%;
+    max-width: 360px;
+    justify-self: center;
     text-align: center;
+    box-sizing: border-box;
+    animation: aparecerDerecha 0.5s ease-out both;
 }
 
 h2 {
-    color: #333333;
+    color: #881337;
+    margin-top: 0;
     margin-bottom: 20px;
 }
 
@@ -30,32 +89,92 @@ h2 {
 label {
     display: block;
     margin-bottom: 5px;
-    color: #555555;
+    color: #475569;
+    font-size: 14px;
 }
 
 input[type="text"],
 input[type="password"] {
     width: 100%;
-    padding: 10px;
-    border: 1px solid #CCCCCC;
-    border-radius: 4px;
+    padding: 10px 12px;
+    border: 1px solid #fda4af;
+    border-radius: 6px;
+    box-sizing: border-box;
+    font-size: 14px;
+}
+
+input[type="text"]:focus,
+input[type="password"]:focus {
+    outline: none;
+    border-color: #be123c;
+    box-shadow: 0 0 0 3px rgba(190, 18, 60, 0.12);
 }
 
 .btn {
     width: 100%;
-    padding: 10px;
-    background-color: #333333;
+    padding: 11px;
+    background-color: #be123c;
     color: #ffffff;
     border: none;
-    border-radius: 4px;
+    border-radius: 6px;
+    font-weight: bold;
     cursor: pointer;
+    transition: background-color 0.2s ease, transform 0.15s ease;
 }
 
 .btn:hover {
-    background-color: #555555;
+    background-color: #9f1239;
+}
+
+.btn:active {
+    transform: scale(0.99);
 }
 
 .error {
-    color: #ff0000;
+    color: #be123c;
+    background-color: #fff1f2;
+    border: 1px solid #fecdd3;
+    border-radius: 6px;
+    padding: 8px 10px;
+    font-size: 13px;
     margin-bottom: 15px;
+}
+
+/* En escritorio: empuja el login más a la derecha */
+@media (min-width: 860px) {
+    .login-wrapper {
+        grid-template-columns: 1fr 1fr;
+    }
+
+    .login-container {
+        justify-self: end;
+    }
+}
+
+/* Animaciones */
+@keyframes flotarSuave {
+    0%, 100% {
+        transform: translateY(0px) rotate(-2deg);
+    }
+    50% {
+        transform: translateY(-10px) rotate(2deg);
+    }
+}
+
+@keyframes aparecerDerecha {
+    from {
+        opacity: 0;
+        transform: translateX(20px);
+    }
+    to {
+        opacity: 1;
+        transform: translateX(0);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .login-badge-animado,
+    .login-container {
+        animation: none;
+    }
 }

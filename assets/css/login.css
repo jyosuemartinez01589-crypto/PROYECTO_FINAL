@@ -1,0 +1,253 @@
+:root {
+    --rojo-fondo-1: #fff5f5;
+    --rojo-fondo-2: #ffe4e6;
+    --borde-tarjeta: #fecdd3;
+    --borde-input: #cbd5e1;
+    --foco-acento: #d97706;
+    --boton-bg: #d97706;
+    --boton-hover: #b45309;
+    --texto-principal: #0f172a;
+    --texto-secundario: #64748b;
+    --texto-ayuda: #94a3b8;
+    --blanco: #ffffff;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body.login-page {
+    margin: 0;
+    min-height: 100vh;
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: linear-gradient(135deg, var(--rojo-fondo-1) 0%, var(--rojo-fondo-2) 100%);
+    color: var(--texto-principal);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+}
+
+.login-layout {
+    width: 100%;
+    max-width: 1100px;
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 32px;
+    align-items: center;
+}
+
+.login-visual {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+}
+
+.image-container {
+    width: 100%;
+    max-width: 380px;
+    padding: 14px;
+    border-radius: 24px;
+    background: rgba(255, 255, 255, 0.75);
+    border: 1px solid var(--borde-tarjeta);
+    box-shadow: 0 20px 40px -15px rgba(190, 18, 60, 0.16);
+}
+
+.login-img {
+    width: 100%;
+    max-height: 320px;
+    object-fit: cover;
+    border-radius: 16px;
+    display: block;
+    animation: flotarImagen 4.2s ease-in-out infinite;
+}
+
+.login-visual-texto h2 {
+    margin: 16px 0 4px;
+    font-size: 22px;
+    font-weight: 700;
+    color: var(--texto-principal);
+}
+
+.login-visual-texto p {
+    margin: 0;
+    max-width: 340px;
+    font-size: 14px;
+    color: var(--texto-secundario);
+}
+
+.login-panel {
+    width: 100%;
+    display: flex;
+    justify-content: center;
+}
+
+/* Tarjeta clásica limpia, igual que antes */
+.login-container {
+    width: 100%;
+    max-width: 420px;
+    background: var(--blanco);
+    border: 1px solid var(--borde-tarjeta);
+    border-radius: 16px;
+    padding: 32px 28px;
+    box-shadow: 0 18px 35px -12px rgba(15, 23, 42, 0.12);
+    animation: entrarDerecha 0.5s ease-out both;
+}
+
+.login-header {
+    margin-bottom: 24px;
+}
+
+.login-header h1 {
+    margin: 0;
+    font-size: 24px;
+    font-weight: 700;
+    color: var(--texto-principal);
+}
+
+.login-header p {
+    margin: 4px 0 0;
+    font-size: 14px;
+    color: var(--texto-secundario);
+}
+
+.alerta {
+    border-radius: 12px;
+    padding: 12px 14px;
+    font-size: 14px;
+    margin-bottom: 16px;
+    border: 1px solid transparent;
+}
+
+.alerta-error {
+    background: #fff1f2;
+    border-color: #fecdd3;
+    color: #be123c;
+}
+
+.alerta-exito {
+    background: #ecfdf5;
+    border-color: #a7f3d0;
+    color: #065f46;
+}
+
+.alerta-aviso {
+    background: #fffbeb;
+    border-color: #fde68a;
+    color: #92400e;
+}
+
+.login-form {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.campo-grupo label {
+    display: block;
+    font-size: 14px;
+    font-weight: 500;
+    color: #334155;
+    margin-bottom: 6px;
+}
+
+.campo-grupo input {
+    width: 100%;
+    padding: 10px 14px;
+    border: 1px solid var(--borde-input);
+    border-radius: 8px;
+    font-size: 14px;
+    color: var(--texto-principal);
+    background: var(--blanco);
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.campo-grupo input:focus {
+    outline: none;
+    border-color: var(--foco-acento);
+    box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.15);
+}
+
+.campo-ayuda {
+    margin: 6px 0 0;
+    font-size: 12px;
+    color: var(--texto-ayuda);
+}
+
+.btn-entrar {
+    width: 100%;
+    padding: 11px 16px;
+    border: none;
+    border-radius: 8px;
+    background: var(--boton-bg);
+    color: var(--blanco);
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 0.2s ease, transform 0.15s ease;
+}
+
+.btn-entrar:hover {
+    background: var(--boton-hover);
+}
+
+.btn-entrar:active {
+    transform: scale(0.99);
+}
+
+.login-footer {
+    margin: 24px 0 0;
+    text-align: center;
+    font-size: 14px;
+    color: var(--texto-secundario);
+}
+
+.login-footer a {
+    color: var(--boton-hover);
+    font-weight: 500;
+    text-decoration: none;
+}
+
+.login-footer a:hover {
+    text-decoration: underline;
+}
+
+/* En escritorio: imagen a la izquierda y tarjeta más cargada a la derecha */
+@media (min-width: 900px) {
+    .login-layout {
+        grid-template-columns: 1.05fr 0.95fr;
+        gap: 48px;
+    }
+
+    .login-panel {
+        justify-content: flex-end;
+    }
+}
+
+@keyframes flotarImagen {
+    0%, 100% {
+        transform: translateY(0px) rotate(-1.5deg);
+    }
+    50% {
+        transform: translateY(-10px) rotate(1.5deg);
+    }
+}
+
+@keyframes entrarDerecha {
+    from {
+        opacity: 0;
+        transform: translateX(24px);
+    }
+    to {
+        opacity: 1;
+        transform: translateX(0);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .login-img,
+    .login-container {
+        animation: none;
+    }
+}

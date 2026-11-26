@@ -45,74 +45,84 @@ $flash = getFlash();
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Taquería — Iniciar sesión</title>
-    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="../../assets/css/login.css">
 </head>
-<body class="min-h-screen bg-slate-100 flex items-center justify-center px-4">
-    <div class="w-full max-w-md bg-white rounded-2xl border border-slate-200 p-8 shadow-sm">
-        <div class="mb-6">
-            <h1 class="text-2xl font-bold text-slate-900">Iniciar sesión</h1>
-            <p class="text-sm text-slate-500 mt-1">Sistema operativo de Taquería</p>
-        </div>
-
-        <?php if ($flash): ?>
-            <div class="mb-4 rounded-xl border p-3.5 text-sm <?= $flash['tipo'] === 'success' ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-amber-200 bg-amber-50 text-amber-800' ?>">
-                <?= e($flash['mensaje']) ?>
-            </div>
-        <?php endif; ?>
-
-        <?php if ($error !== null): ?>
-            <div class="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-sm text-rose-700">
-                <?= e($error) ?>
-            </div>
-        <?php endif; ?>
-
-        <form method="POST" action="" class="space-y-4" autocomplete="on">
-            <?= csrfCampo() ?>
-
-            <div>
-                <label for="username" class="block text-sm font-medium text-slate-700 mb-1">
-                    Usuario o correo
-                </label>
-                <input
-                    id="username"
-                    name="username"
-                    type="text"
-                    required
-                    autofocus
-                    maxlength="120"
-                    autocomplete="username"
-                    value="<?= e($identificadorIngresado) ?>"
-                    class="w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:border-amber-600 focus:outline-none"
-                >
-                <p class="text-xs text-slate-400 mt-1">Personal: tu usuario. Clientes: tu correo.</p>
-            </div>
-
-            <div>
-                <label for="password" class="block text-sm font-medium text-slate-700 mb-1">
-                    Contraseña
-                </label>
-                <input
-                    id="password"
-                    name="password"
-                    type="password"
-                    required
-                    autocomplete="current-password"
-                    class="w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:border-amber-600 focus:outline-none"
+<body class="login-page">
+    <div class="login-layout">
+        <aside class="login-visual" aria-label="Imagen de bienvenida">
+            <div class="image-container">
+                <img
+                    src="../../assets/images/login-image.jpg"
+                    alt="Taquería"
+                    class="login-img"
+                    onerror="this.closest('.image-container').style.display='none';"
                 >
             </div>
+            <div class="login-visual-texto">
+                <h2>Taquería</h2>
+                <p>Sistema operativo para gestión de órdenes, personal y clientes.</p>
+            </div>
+        </aside>
 
-            <button
-                type="submit"
-                class="w-full rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-sm font-medium py-2.5 transition-colors"
-            >
-                Entrar
-            </button>
-        </form>
+        <main class="login-panel">
+            <div class="login-container">
+                <div class="login-header">
+                    <h1>Iniciar sesión</h1>
+                    <p>Sistema operativo de Taquería</p>
+                </div>
 
-        <p class="text-sm text-slate-500 mt-6 text-center">
-            ¿Eres cliente y no tienes cuenta?
-            <a href="register.php" class="text-amber-700 font-medium hover:underline">Regístrate</a>
-        </p>
+                <?php if ($flash): ?>
+                    <div class="alerta <?= $flash['tipo'] === 'success' ? 'alerta-exito' : 'alerta-aviso' ?>">
+                        <?= e($flash['mensaje']) ?>
+                    </div>
+                <?php endif; ?>
+
+                <?php if ($error !== null): ?>
+                    <div class="alerta alerta-error">
+                        <?= e($error) ?>
+                    </div>
+                <?php endif; ?>
+
+                <form method="POST" action="" class="login-form" autocomplete="on">
+                    <?= csrfCampo() ?>
+
+                    <div class="campo-grupo">
+                        <label for="username">Usuario o correo</label>
+                        <input
+                            id="username"
+                            name="username"
+                            type="text"
+                            required
+                            autofocus
+                            maxlength="120"
+                            autocomplete="username"
+                            value="<?= e($identificadorIngresado) ?>"
+                        >
+                        <p class="campo-ayuda">Personal: tu usuario. Clientes: tu correo.</p>
+                    </div>
+
+                    <div class="campo-grupo">
+                        <label for="password">Contraseña</label>
+                        <input
+                            id="password"
+                            name="password"
+                            type="password"
+                            required
+                            autocomplete="current-password"
+                        >
+                    </div>
+
+                    <button type="submit" class="btn-entrar">
+                        Entrar
+                    </button>
+                </form>
+
+                <p class="login-footer">
+                    ¿Eres cliente y no tienes cuenta?
+                    <a href="register.php">Regístrate</a>
+                </p>
+            </div>
+        </main>
     </div>
 </body>
 </html>
