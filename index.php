@@ -1,9 +1,10 @@
 <?php
 // modules/auth/login_gris.php
 
-require_once __DIR__ . '/../../includes/auth.php';
-require_once __DIR__ . '/../../includes/helpers.php';
-require_once __DIR__ . '/../../includes/csrf.php';
+// (en index.php)
+require_once __DIR__ . '/includes/auth.php';
+require_once __DIR__ . '/includes/helpers.php';
+require_once __DIR__ . '/includes/csrf.php';
 
 iniciarSesionSegura();
 
