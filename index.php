@@ -1,129 +1,215 @@
 <?php
-// modules/auth/login_gris.php
+// index.php (raíz del proyecto)
+//
+// Punto de entrada del sistema:
+//   - Si no hay sesión, manda al login.
+//   - ?mod=nombre  -> carga modules/nombre/index.php (si existe y el rol tiene permiso).
+//   - ?mod=dashboard (por defecto) -> modules/dashboard/index.php si existe;
+//     si no, muestra el panel de inicio incluido aquí.
 
-// (en index.php)
 require_once __DIR__ . '/includes/auth.php';
 require_once __DIR__ . '/includes/helpers.php';
 require_once __DIR__ . '/includes/csrf.php';
 
+// Cambia a 'modules/auth/login_gris.php' si quieres usar el login gris.
+const INDEX_LOGIN_URL = 'modules/auth/login.php';
+
 iniciarSesionSegura();
+requerirLogin(INDEX_LOGIN_URL);
 
-if (estaLogueado()) {
-    redirect('../../index.php');
-}
-
-$error = null;
-$identificadorIngresado = '';
-
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $identificadorIngresado = (string) ($_POST['username'] ?? '');
-    $passwordIngresado      = (string) ($_POST['password'] ?? '');
-
-    if (!csrfValido($_POST['csrf'] ?? null)) {
-        $error = 'La sesión del formulario expiró. Intenta de nuevo.';
-    } else {
-        try {
-            $resultado = intentarLogin($identificadorIngresado, $passwordIngresado);
-
-            if ($resultado['ok']) {
-                setFlash('success', 'Bienvenido, ' . usuarioActual() . '.');
-                redirect('../../index.php');
-            }
-
-            $error = $resultado['error'];
-        } catch (Throwable $e) {
-            error_log('[taqueria] login: ' . $e->getMessage());
-            $error = 'No se pudo iniciar sesión por un problema del sistema. Intenta más tarde.';
-        }
+/* ------------------------------------------------------------------ */
+/* Cerrar sesión (POST + CSRF)                                         */
+/* ------------------------------------------------------------------ */
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'salir') {
+    if (csrfValido($_POST['csrf'] ?? null)) {
+        cerrarSesion();
+        redirect(INDEX_LOGIN_URL);
     }
+    setFlash('warning', 'La sesión del formulario expiró. Intenta de nuevo.');
+    redirect('index.php?mod=dashboard');
 }
 
-$flash = getFlash();
+/* ------------------------------------------------------------------ */
+/* Módulos disponibles para el rol actual                              */
+/* ------------------------------------------------------------------ */
+function indexModulosVisibles(): array
+{
+    $lista = [];
+
+    foreach (glob(__DIR__ . '/modules/*', GLOB_ONLYDIR) ?: [] as $dir) {
+        $nombre = basename($dir);
+
+        if ($nombre === 'auth' || $nombre === 'dashboard') {
+            continue;
+        }
+        if (!is_file($dir . '/index.php')) {
+            continue;
+        }
+        if (!puedeAcceder($nombre)) {
+            continue;
+        }
+
+        $lista[] = $nombre;
+    }
+
+    sort($lista);
+
+    return $lista;
+}
+
+/* ------------------------------------------------------------------ */
+/* Router                                                              */
+/* ------------------------------------------------------------------ */
+$mod = strtolower((string) ($_GET['mod'] ?? 'dashboard'));
+
+// Solo letras, números y guion bajo: evita rutas como ../../algo.
+if (!preg_match('/^[a-z0-9_]+$/', $mod)) {
+    $mod = 'dashboard';
+}
+
+if ($mod !== 'dashboard') {
+    $archivo = __DIR__ . '/modules/' . $mod . '/index.php';
+
+    if ($mod === 'auth' || !is_file($archivo) || !puedeAcceder($mod)) {
+        setFlash('warning', 'No tienes permiso para abrir esa sección o no existe.');
+        redirect('index.php?mod=dashboard');
+    }
+
+    // El módulo se encarga de su propia vista.
+    require $archivo;
+    exit;
+}
+
+$dashboardPropio = __DIR__ . '/modules/dashboard/index.php';
+if (is_file($dashboardPropio)) {
+    require $dashboardPropio;
+    exit;
+}
+
+/* ------------------------------------------------------------------ */
+/* Dashboard por defecto                                               */
+/* ------------------------------------------------------------------ */
+$flash   = getFlash();
+$modulos = indexModulosVisibles();
 ?>
 <!DOCTYPE html>
 <html lang="es">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Taquería — Iniciar sesión</title>
-    <link rel="stylesheet" href="../../assets/css/login-gris.css">
+    <title>Taquería — Panel</title>
+    <style>
+        :root {
+            --fondo: #f4f4f5;
+            --tarjeta: #ffffff;
+            --texto: #18181b;
+            --suave: #71717a;
+            --borde: #e4e4e7;
+            --acento: #c2410c;
+            --exito-bg: #dcfce7;  --exito-tx: #166534;
+            --aviso-bg: #fef3c7;  --aviso-tx: #92400e;
+        }
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --fondo: #18181b;
+                --tarjeta: #27272a;
+                --texto: #fafafa;
+                --suave: #a1a1aa;
+                --borde: #3f3f46;
+                --acento: #fb923c;
+                --exito-bg: #14532d;  --exito-tx: #bbf7d0;
+                --aviso-bg: #78350f;  --aviso-tx: #fde68a;
+            }
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+            background: var(--fondo);
+            color: var(--texto);
+        }
+        header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 1rem;
+            padding: 1rem 1.5rem;
+            background: var(--tarjeta);
+            border-bottom: 1px solid var(--borde);
+        }
+        header h1 { margin: 0; font-size: 1.25rem; }
+        .usuario { display: flex; align-items: center; gap: .75rem; font-size: .9rem; color: var(--suave); }
+        .usuario strong { color: var(--texto); }
+        .btn-salir {
+            padding: .45rem .9rem;
+            border: 1px solid var(--borde);
+            border-radius: 8px;
+            background: transparent;
+            color: var(--texto);
+            font: inherit;
+            cursor: pointer;
+        }
+        .btn-salir:hover { border-color: var(--acento); color: var(--acento); }
+        main { max-width: 960px; margin: 0 auto; padding: 1.5rem; }
+        .alerta { padding: .75rem 1rem; border-radius: 8px; margin-bottom: 1.25rem; font-size: .95rem; }
+        .alerta-exito { background: var(--exito-bg); color: var(--exito-tx); }
+        .alerta-aviso { background: var(--aviso-bg); color: var(--aviso-tx); }
+        h2 { margin: 0 0 1rem; font-size: 1.1rem; }
+        .modulos {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+            gap: 1rem;
+        }
+        .modulo {
+            display: block;
+            padding: 1.25rem;
+            background: var(--tarjeta);
+            border: 1px solid var(--borde);
+            border-radius: 12px;
+            color: var(--texto);
+            text-decoration: none;
+            font-weight: 600;
+        }
+        .modulo:hover { border-color: var(--acento); color: var(--acento); }
+        .vacio { color: var(--suave); }
+    </style>
 </head>
-<body class="login-page">
-    <div class="login-layout">
-        <aside class="login-visual" aria-label="Imagen de bienvenida">
-            <div class="image-container">
-                <img
-                    src="../../assets/images/login-image.jpg"
-                    alt="Taquería"
-                    class="login-img"
-                    onerror="this.closest('.image-container').style.display='none';"
-                >
+<body>
+    <header>
+        <h1>Taquería</h1>
+        <div class="usuario">
+            <span><strong><?= e(usuarioActual()) ?></strong> · <?= e(rolActual()) ?></span>
+            <form method="POST" action="index.php">
+                <?= csrfCampo() ?>
+                <input type="hidden" name="accion" value="salir">
+                <button type="submit" class="btn-salir">Cerrar sesión</button>
+            </form>
+        </div>
+    </header>
+
+    <main>
+        <?php if ($flash): ?>
+            <div class="alerta <?= $flash['tipo'] === 'success' ? 'alerta-exito' : 'alerta-aviso' ?>" role="status">
+                <?= e($flash['mensaje']) ?>
             </div>
-            <div class="login-visual-texto">
-                <h2>Taquería</h2>
-                <p>Sistema operativo para gestión de órdenes, personal y clientes.</p>
-            </div>
-        </aside>
+        <?php endif; ?>
 
-        <main class="login-panel">
-            <div class="login-container">
-                <div class="login-header">
-                    <h1>Iniciar sesión</h1>
-                    <p>Sistema operativo de Taquería</p>
-                </div>
+        <h2>Módulos</h2>
 
-                <?php if ($flash): ?>
-                    <div class="alerta <?= $flash['tipo'] === 'success' ? 'alerta-exito' : 'alerta-aviso' ?>">
-                        <?= e($flash['mensaje']) ?>
-                    </div>
-                <?php endif; ?>
-
-                <?php if ($error !== null): ?>
-                    <div class="alerta alerta-error">
-                        <?= e($error) ?>
-                    </div>
-                <?php endif; ?>
-
-                <form method="POST" action="" class="login-form" autocomplete="on">
-                    <?= csrfCampo() ?>
-
-                    <div class="campo-grupo">
-                        <label for="username">Usuario o correo</label>
-                        <input
-                            id="username"
-                            name="username"
-                            type="text"
-                            required
-                            autofocus
-                            maxlength="120"
-                            autocomplete="username"
-                            value="<?= e($identificadorIngresado) ?>"
-                        >
-                        <p class="campo-ayuda">Personal: tu usuario. Clientes: tu correo.</p>
-                    </div>
-
-                    <div class="campo-grupo">
-                        <label for="password">Contraseña</label>
-                        <input
-                            id="password"
-                            name="password"
-                            type="password"
-                            required
-                            autocomplete="current-password"
-                        >
-                    </div>
-
-                    <button type="submit" class="btn-entrar">
-                        Entrar
-                    </button>
-                </form>
-
-                <p class="login-footer">
-                    ¿Eres cliente y no tienes cuenta?
-                    <a href="register.php">Regístrate</a>
-                </p>
-            </div>
-        </main>
-    </div>
+        <?php if ($modulos): ?>
+            <nav class="modulos" aria-label="Módulos del sistema">
+                <?php foreach ($modulos as $m): ?>
+                    <a class="modulo" href="index.php?mod=<?= e($m) ?>">
+                        <?= e(ucfirst(str_replace('_', ' ', $m))) ?>
+                    </a>
+                <?php endforeach; ?>
+            </nav>
+        <?php else: ?>
+            <p class="vacio">
+                Todavía no hay módulos disponibles para tu rol. Crea una carpeta
+                <code>modules/nombre/index.php</code> y dale permiso en <code>permisos.php</code>.
+            </p>
+        <?php endif; ?>
+    </main>
 </body>
 </html>
