@@ -7,12 +7,59 @@ $resumen = [
     'ventas_hoy' => 0, 'ingreso_hoy' => 0, 'ventas_mes' => 0, 'ingreso_mes' => 0,
     'ordenes_activas' => 0, 'insumos_stock_bajo' => 0, 'ticket_mes' => 0,
 ];
-$topPlatillos = $stockBajo = $usuariosPorRol = $auditoria = [];
+$topPlatillos = $stockBajo = $usuariosPorRol = $auditoria = $empleadosRecientes = [];
 $loginsFallidos = 0;
+$mensajeEmpleado = null;
+$errorEmpleado = null;
 
 $pdo = seguro(fn() => conexionApp(), null, 'conexión a la base de datos');
 
 if ($pdo instanceof PDO) {
+    if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'agregar_empleado') {
+        $nombreEmpleado = trim((string) ($_POST['nombre'] ?? ''));
+        $telefonoEmpleado = trim((string) ($_POST['telefono'] ?? ''));
+        $puestoEmpleado = trim((string) ($_POST['puesto'] ?? ''));
+        $horaEntrada = trim((string) ($_POST['hora_entrada'] ?? ''));
+        $horaSalida = trim((string) ($_POST['hora_salida'] ?? ''));
+        $salarioRaw = trim((string) ($_POST['salario'] ?? ''));
+        $activoEmpleado = isset($_POST['activo']) ? 1 : 0;
+
+        $salarioEmpleado = null;
+        if ($salarioRaw !== '') {
+            if (!is_numeric($salarioRaw) || (float) $salarioRaw < 0) {
+                $errorEmpleado = 'El salario debe ser un número mayor o igual a 0.';
+            } else {
+                $salarioEmpleado = number_format((float) $salarioRaw, 2, '.', '');
+            }
+        }
+
+        if (!csrfValido($_POST['csrf'] ?? null)) {
+            $errorEmpleado = 'La sesión del formulario expiró. Intenta de nuevo.';
+        } elseif ($errorEmpleado === null && ($nombreEmpleado === '' || $puestoEmpleado === '')) {
+            $errorEmpleado = 'Ingresa el nombre y el puesto del empleado.';
+        } elseif ($errorEmpleado === null) {
+            try {
+                $stmt = $pdo->prepare(
+                    'INSERT INTO empleados (nombre, telefono, puesto, hora_entrada, hora_salida, salario, activo)
+                     VALUES (:nombre, :telefono, :puesto, :hora_entrada, :hora_salida, :salario, :activo)'
+                );
+                $stmt->execute([
+                    ':nombre'       => $nombreEmpleado,
+                    ':telefono'     => $telefonoEmpleado !== '' ? $telefonoEmpleado : null,
+                    ':puesto'       => $puestoEmpleado,
+                    ':hora_entrada' => $horaEntrada !== '' ? $horaEntrada : null,
+                    ':hora_salida'  => $horaSalida !== '' ? $horaSalida : null,
+                    ':salario'      => $salarioEmpleado,
+                    ':activo'       => $activoEmpleado,
+                ]);
+                $mensajeEmpleado = "Empleado '{$nombreEmpleado}' agregado correctamente.";
+            } catch (PDOException $e) {
+                error_log('[taqueria] dashboard agregar_empleado: ' . $e->getMessage());
+                $errorEmpleado = 'No se pudo guardar el empleado. Revisa los datos ingresados.';
+            }
+        }
+    }
+
     $resumen = array_merge($resumen, seguro(fn() => resumenDashboard($pdo), [], 'resumen operativo'));
 
     $topPlatillos = seguro(fn() => llamarSP(
@@ -32,6 +79,13 @@ if ($pdo instanceof PDO) {
           GROUP BY r.id_rol, r.nombre, r.nivel_acceso
           ORDER BY r.nivel_acceso DESC'
     )->fetchAll(), [], 'usuarios por rol');
+
+    $empleadosRecientes = seguro(fn() => $pdo->query(
+        'SELECT id_empleado, nombre, telefono, puesto, hora_entrada, hora_salida, salario, activo
+           FROM empleados
+          ORDER BY id_empleado DESC
+          LIMIT 6'
+    )->fetchAll(), [], 'empleados recientes');
 
     $auditoria = seguro(fn() => $pdo->query(
         'SELECT fecha_hora, usuario, tabla, accion
@@ -70,6 +124,157 @@ layoutInicio('Dashboard de administración', 'Control total del sistema — dato
         $respaldoViejo ? 'text-rose-600' : 'text-emerald-700'
     );
     ?>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+    <section class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
+        <div class="flex items-center justify-between mb-3">
+            <h2 class="font-semibold text-slate-900">Agregar empleado</h2>
+            <a href="index.php?mod=usuarios" class="text-sm text-amber-700 hover:underline">Asignar usuario</a>
+        </div>
+
+        <?php if ($mensajeEmpleado !== null): ?>
+            <div class="mb-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+                <?= e($mensajeEmpleado) ?>
+            </div>
+        <?php endif; ?>
+
+        <?php if ($errorEmpleado !== null): ?>
+            <div class="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
+                <?= e($errorEmpleado) ?>
+            </div>
+        <?php endif; ?>
+
+        <form method="POST" action="" class="space-y-3">
+            <?= csrfCampo() ?>
+            <input type="hidden" name="accion" value="agregar_empleado">
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                    <label for="emp_nombre" class="block text-sm font-medium text-slate-700 mb-1">Nombre completo *</label>
+                    <input
+                        id="emp_nombre"
+                        name="nombre"
+                        type="text"
+                        required
+                        maxlength="120"
+                        placeholder="Ej. Luis Mora Ruiz"
+                        class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-amber-600 focus:outline-none"
+                    >
+                </div>
+
+                <div>
+                    <label for="emp_puesto" class="block text-sm font-medium text-slate-700 mb-1">Puesto *</label>
+                    <input
+                        id="emp_puesto"
+                        name="puesto"
+                        type="text"
+                        required
+                        maxlength="80"
+                        placeholder="Ej. Mesero, Cajero, Cocinero"
+                        class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-amber-600 focus:outline-none"
+                    >
+                </div>
+
+                <div>
+                    <label for="emp_telefono" class="block text-sm font-medium text-slate-700 mb-1">Teléfono</label>
+                    <input
+                        id="emp_telefono"
+                        name="telefono"
+                        type="text"
+                        maxlength="20"
+                        placeholder="Ej. 4491130010"
+                        class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-amber-600 focus:outline-none"
+                    >
+                </div>
+
+                <div>
+                    <label for="emp_salario" class="block text-sm font-medium text-slate-700 mb-1">Salario</label>
+                    <input
+                        id="emp_salario"
+                        name="salario"
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        placeholder="Ej. 6500.00"
+                        class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-amber-600 focus:outline-none"
+                    >
+                </div>
+
+                <div>
+                    <label for="emp_entrada" class="block text-sm font-medium text-slate-700 mb-1">Hora entrada</label>
+                    <input
+                        id="emp_entrada"
+                        name="hora_entrada"
+                        type="time"
+                        class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-amber-600 focus:outline-none"
+                    >
+                </div>
+
+                <div>
+                    <label for="emp_salida" class="block text-sm font-medium text-slate-700 mb-1">Hora salida</label>
+                    <input
+                        id="emp_salida"
+                        name="hora_salida"
+                        type="time"
+                        class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-amber-600 focus:outline-none"
+                    >
+                </div>
+            </div>
+
+            <div class="flex items-center justify-between pt-1">
+                <label class="inline-flex items-center gap-2 text-sm text-slate-700">
+                    <input type="checkbox" name="activo" value="1" checked class="rounded border-slate-300">
+                    Activo
+                </label>
+
+                <button
+                    type="submit"
+                    class="rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-sm font-medium px-4 py-2 transition-colors"
+                >
+                    Guardar empleado
+                </button>
+            </div>
+        </form>
+    </section>
+
+    <section class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm overflow-x-auto">
+        <div class="flex items-center justify-between mb-3">
+            <h2 class="font-semibold text-slate-900">Empleados recientes</h2>
+            <a href="index.php?mod=usuarios" class="text-sm text-amber-700 hover:underline">Ir a usuarios</a>
+        </div>
+
+        <?php if ($empleadosRecientes === []): ?>
+            <p class="text-sm text-slate-500">Sin empleados registrados todavía.</p>
+        <?php else: ?>
+            <table class="w-full text-sm">
+                <thead>
+                    <tr class="text-left text-slate-500 border-b">
+                        <th class="py-1.5">ID</th>
+                        <th class="py-1.5">Nombre</th>
+                        <th class="py-1.5">Puesto</th>
+                        <th class="py-1.5">Salario</th>
+                        <th class="text-right">Estado</th>
+                    </tr>
+                </thead>
+                <tbody>
+                <?php foreach ($empleadosRecientes as $emp): ?>
+                    <tr class="border-b border-slate-100">
+                        <td class="py-1.5 text-slate-500">#<?= (int) $emp['id_empleado'] ?></td>
+                        <td class="py-1.5 font-medium text-slate-900"><?= e((string) $emp['nombre']) ?></td>
+                        <td class="py-1.5"><?= e((string) ($emp['puesto'] ?? '—')) ?></td>
+                        <td class="py-1.5"><?= $emp['salario'] !== null ? formatoMoneda($emp['salario']) : '—' ?></td>
+                        <td class="text-right">
+                            <?= (int) ($emp['activo'] ?? 1) === 1
+                                ? '<span class="text-emerald-700">Activo</span>'
+                                : '<span class="text-slate-400">Inactivo</span>' ?>
+                        </td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        <?php endif; ?>
+    </section>
 </div>
 
 <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -152,4 +357,4 @@ layoutInicio('Dashboard de administración', 'Control total del sistema — dato
         <?php endif; ?>
     </section>
 </div>
-<?php layoutFin();
+<?php layoutFin(); ?>
