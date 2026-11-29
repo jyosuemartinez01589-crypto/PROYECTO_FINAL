@@ -1,6 +1,12 @@
 -- ============================================================
--- git commit -m 
--- git push -- Hola 
+-- TAQUERIA - Datos de prueba (seed)
+-- Archivo: 02_seed.sql
+-- Requiere: 01_schema.sql ya ejecutado.
+-- Ejecutar ANTES de crear los triggers (04): si ya existen, los INSERT
+-- descontarian stock y llenarian la auditoria.
+-- Opcional: 02b_seed_demo_volumen.sql agrega ~350 ordenes de demostracion
+-- para que los reportes y la ganancia neta tengan datos (correr despues).
+-- Guardar en UTF-8.
 -- ============================================================
 
 USE taqueria;
@@ -170,6 +176,14 @@ INSERT INTO ordenes (folio, id_cliente, id_empleado, tipo_orden, estado, fecha_h
 ('O-2026-0012', NULL, 4, 'local', 'preparando', '2026-11-21 14:15:00', 165.00),
 ('O-2026-0013', NULL, 5, 'local', 'pendiente', '2026-11-21 14:25:00', 140.00);
 
+UPDATE ordenes
+   SET motivo_cancelacion = 'El cliente se retiró antes de ser atendido', cancelado_por = 5
+ WHERE folio = 'O-2026-0008';
+
+UPDATE ordenes
+   SET motivo_cancelacion = 'El cliente canceló por el tiempo de espera', cancelado_por = 2
+ WHERE folio = 'O-2026-0009';
+
 -- ------------------------------------------------------------
 -- 3.2 DETALLE_ORDENES
 -- precio_unitario se copia del platillo al momento de la venta.
@@ -240,27 +254,27 @@ INSERT INTO pedidos_locales (id_orden, id_mesa) VALUES
 -- 3.4 PEDIDOS_EN_LINEA: una fila por cada orden tipo 'linea'
 -- La orden 9 (cancelada) no tiene repartidor asignado (NULL).
 -- ------------------------------------------------------------
-INSERT INTO pedidos_en_linea (id_orden, id_repartidor, costo_envio, direccion_envio) VALUES
-(4, 1, 25.00, 'Calle Madero 145, Col. Centro, Aguascalientes'),
-(6, 2, 30.00, 'Av. Las Américas 320, Col. Las Américas, Aguascalientes'),
-(9, NULL, 25.00, 'Calle Allende 78, Col. Obraje, Aguascalientes'),
-(11, 2, 30.00, 'Blvd. Siglo XXI 2100, Col. Vista del Sol, Aguascalientes');
+INSERT INTO pedidos_en_linea (id_orden, id_repartidor, costo_envio, direccion_envio, metodo_pago) VALUES
+(4, 1, 25.00, 'Calle Madero 145, Col. Centro, Aguascalientes', 'transferencia'),
+(6, 2, 30.00, 'Av. Las Américas 320, Col. Las Américas, Aguascalientes', 'tarjeta'),
+(9, NULL, 25.00, 'Calle Allende 78, Col. Obraje, Aguascalientes', 'efectivo'),
+(11, 2, 30.00, 'Blvd. Siglo XXI 2100, Col. Vista del Sol, Aguascalientes', 'efectivo');
 
 -- ------------------------------------------------------------
 -- 3.5 PAGOS
 -- Solo las órdenes entregadas tienen pago.
 -- La orden 2 es un pago mixto (efectivo + tarjeta).
 -- ------------------------------------------------------------
-INSERT INTO pagos (id_orden, metodo_pago, monto, fecha_hora) VALUES
-(1, 'efectivo', 76.00, '2026-11-16 14:35:00'),
-(2, 'efectivo', 100.00, '2026-11-16 16:05:00'),
-(2, 'tarjeta', 78.00, '2026-11-16 16:05:00'),
-(3, 'tarjeta', 154.00, '2026-11-17 14:20:00'),
-(4, 'transferencia', 257.00, '2026-11-17 20:20:00'),
-(5, 'efectivo', 135.00, '2026-11-18 14:50:00'),
-(6, 'tarjeta', 296.00, '2026-11-18 21:05:00'),
-(7, 'efectivo', 200.00, '2026-11-19 15:40:00'),
-(10, 'efectivo', 166.00, '2026-11-20 15:00:00');
+INSERT INTO pagos (id_orden, metodo_pago, monto, fecha_hora, id_empleado) VALUES
+(1, 'efectivo', 76.00, '2026-11-16 14:35:00', 2),
+(2, 'efectivo', 100.00, '2026-11-16 16:05:00', 2),
+(2, 'tarjeta', 78.00, '2026-11-16 16:05:00', 2),
+(3, 'tarjeta', 154.00, '2026-11-17 14:20:00', 2),
+(4, 'transferencia', 257.00, '2026-11-17 20:20:00', 6),
+(5, 'efectivo', 135.00, '2026-11-18 14:50:00', 2),
+(6, 'tarjeta', 296.00, '2026-11-18 21:05:00', 6),
+(7, 'efectivo', 200.00, '2026-11-19 15:40:00', 2),
+(10, 'efectivo', 166.00, '2026-11-20 15:00:00', 2);
 
 -- ------------------------------------------------------------
 -- 3.6 VENTAS: una por cada orden entregada (1:1)
@@ -305,3 +319,49 @@ INSERT INTO detalle_compras (id_compra, id_inventario, cantidad, precio_unitario
 (3, 11, 8.00, 30.00, 240.00),
 (4, 14, 120.00, 12.00, 1440.00),
 (5, 9, 5.00, 60.00, 300.00);
+
+-- ============================================================
+-- 5. GASTOS GENERALES (renta, servicios, mantenimiento...)
+-- Los registra el administrador (id_empleado 1); los ve el auditor.
+-- ============================================================
+INSERT INTO gastos (concepto, categoria, monto, fecha, id_empleado, observaciones) VALUES
+('Renta del local - octubre', 'renta', 8500.00, '2026-10-01', 1, 'Pago mensual al arrendador'),
+('Recibo de luz (CFE) - octubre', 'servicios', 1190.00, '2026-10-05', 1, NULL),
+('Renta del local - noviembre', 'renta', 8500.00, '2026-11-01', 1, 'Pago mensual al arrendador'),
+('Recibo de luz (CFE) - noviembre', 'servicios', 1280.50, '2026-11-05', 1, NULL),
+('Agua potable', 'servicios', 420.00, '2026-11-05', 1, NULL),
+('Gas LP para la cocina (2 tanques)', 'servicios', 1650.00, '2026-11-08', 1, NULL),
+('Internet y teléfono', 'servicios', 549.00, '2026-11-10', 1, NULL),
+('Mantenimiento de plancha y campana', 'mantenimiento', 950.00, '2026-11-12', 1, 'Técnico externo'),
+('Impresión de volantes y lonas', 'publicidad', 600.00, '2026-11-14', 1, NULL),
+('Productos de limpieza', 'otros', 380.00, '2026-11-18', 1, NULL);
+
+-- ============================================================
+-- 6. PAGOS DE NOMINA (quincenas; monto = salario mensual / 2)
+-- La quincena del 16 al 30 de noviembre todavia no se paga.
+-- ============================================================
+INSERT INTO pagos_nomina (id_empleado, periodo_inicio, periodo_fin, monto, fecha_pago, registrado_por, observaciones) VALUES
+(1, '2026-10-16', '2026-10-31', 6000.00, '2026-10-31', 1, 'Quincena'),
+(2, '2026-10-16', '2026-10-31', 3750.00, '2026-10-31', 1, 'Quincena'),
+(3, '2026-10-16', '2026-10-31', 3500.00, '2026-10-31', 1, 'Quincena'),
+(4, '2026-10-16', '2026-10-31', 3100.00, '2026-10-31', 1, 'Quincena'),
+(5, '2026-10-16', '2026-10-31', 3100.00, '2026-10-31', 1, 'Quincena'),
+(6, '2026-10-16', '2026-10-31', 3750.00, '2026-10-31', 1, 'Quincena'),
+(7, '2026-10-16', '2026-10-31', 3000.00, '2026-10-31', 1, 'Quincena'),
+(8, '2026-10-16', '2026-10-31', 3000.00, '2026-10-31', 1, 'Quincena'),
+(1, '2026-11-01', '2026-11-15', 6000.00, '2026-11-15', 1, 'Quincena'),
+(2, '2026-11-01', '2026-11-15', 3750.00, '2026-11-15', 1, 'Quincena'),
+(3, '2026-11-01', '2026-11-15', 3500.00, '2026-11-15', 1, 'Quincena'),
+(4, '2026-11-01', '2026-11-15', 3100.00, '2026-11-15', 1, 'Quincena'),
+(5, '2026-11-01', '2026-11-15', 3100.00, '2026-11-15', 1, 'Quincena'),
+(6, '2026-11-01', '2026-11-15', 3750.00, '2026-11-15', 1, 'Quincena'),
+(7, '2026-11-01', '2026-11-15', 3000.00, '2026-11-15', 1, 'Quincena'),
+(8, '2026-11-01', '2026-11-15', 3000.00, '2026-11-15', 1, 'Quincena');
+
+-- ============================================================
+-- 7. DEVOLUCIONES (reembolsos de lo ya cobrado)
+-- La suma de devoluciones de una orden nunca pasa de lo cobrado.
+-- ============================================================
+INSERT INTO devoluciones (folio, id_orden, id_empleado, monto, metodo_reembolso, motivo, fecha_hora) VALUES
+('D-2026-0001', 2, 2, 22.00, 'efectivo', 'El taco de bistec llegó frío', '2026-11-16 16:20:00'),
+('D-2026-0002', 6, 6, 66.00, 'tarjeta', 'Faltaron 3 refrescos en la entrega', '2026-11-18 21:40:00');

@@ -10,6 +10,9 @@
 --  DEFINER de estos triggers; trigger_runner solo necesita INSERT en
 --  auditoria, que ya le da 03_user_roles.sql.)
 --
+-- Tablas v2: tambien auditan gastos, pagos_nomina, devoluciones, actividades
+-- y rol_actividades (los roles y sus actividades los administra el admin).
+--
 -- Reglas de este archivo:
 --  * usuario = USER() (quien realmente se conecto). CURRENT_USER()
 --    dentro de un trigger devuelve el DEFINER, o sea siempre
@@ -680,7 +683,9 @@ BEGIN
             CONCAT('tipo_orden=', IFNULL(NEW.tipo_orden, 'NULL')), ' | ',
             CONCAT('estado=', IFNULL(NEW.estado, 'NULL')), ' | ',
             CONCAT('fecha_hora=', IFNULL(NEW.fecha_hora, 'NULL')), ' | ',
-            CONCAT('total=', IFNULL(NEW.total, 'NULL'))), 60000)
+            CONCAT('total=', IFNULL(NEW.total, 'NULL')), ' | ',
+            CONCAT('motivo_cancelacion=', IFNULL(NEW.motivo_cancelacion, 'NULL')), ' | ',
+            CONCAT('cancelado_por=', IFNULL(NEW.cancelado_por, 'NULL'))), 60000)
     );
 END$$
 DELIMITER ;
@@ -714,6 +719,12 @@ BEGIN
     IF NOT (OLD.total <=> NEW.total) THEN
         SET v_cambios = CONCAT(v_cambios, 'total: ', IFNULL(OLD.total, 'NULL'), ' -> ', IFNULL(NEW.total, 'NULL'), '; ');
     END IF;
+    IF NOT (OLD.motivo_cancelacion <=> NEW.motivo_cancelacion) THEN
+        SET v_cambios = CONCAT(v_cambios, 'motivo_cancelacion: ', IFNULL(OLD.motivo_cancelacion, 'NULL'), ' -> ', IFNULL(NEW.motivo_cancelacion, 'NULL'), '; ');
+    END IF;
+    IF NOT (OLD.cancelado_por <=> NEW.cancelado_por) THEN
+        SET v_cambios = CONCAT(v_cambios, 'cancelado_por: ', IFNULL(OLD.cancelado_por, 'NULL'), ' -> ', IFNULL(NEW.cancelado_por, 'NULL'), '; ');
+    END IF;
 
     IF v_cambios <> '' THEN
         INSERT INTO auditoria (usuario, tabla, accion, detalles)
@@ -744,7 +755,9 @@ BEGIN
             CONCAT('tipo_orden=', IFNULL(OLD.tipo_orden, 'NULL')), ' | ',
             CONCAT('estado=', IFNULL(OLD.estado, 'NULL')), ' | ',
             CONCAT('fecha_hora=', IFNULL(OLD.fecha_hora, 'NULL')), ' | ',
-            CONCAT('total=', IFNULL(OLD.total, 'NULL'))), 60000)
+            CONCAT('total=', IFNULL(OLD.total, 'NULL')), ' | ',
+            CONCAT('motivo_cancelacion=', IFNULL(OLD.motivo_cancelacion, 'NULL')), ' | ',
+            CONCAT('cancelado_por=', IFNULL(OLD.cancelado_por, 'NULL'))), 60000)
     );
 END$$
 DELIMITER ;
@@ -903,7 +916,8 @@ BEGIN
             CONCAT('id_orden=', IFNULL(NEW.id_orden, 'NULL')), ' | ',
             CONCAT('id_repartidor=', IFNULL(NEW.id_repartidor, 'NULL')), ' | ',
             CONCAT('costo_envio=', IFNULL(NEW.costo_envio, 'NULL')), ' | ',
-            CONCAT('direccion_envio=', IFNULL(NEW.direccion_envio, 'NULL'))), 60000)
+            CONCAT('direccion_envio=', IFNULL(NEW.direccion_envio, 'NULL')), ' | ',
+            CONCAT('metodo_pago=', IFNULL(NEW.metodo_pago, 'NULL'))), 60000)
     );
 END$$
 DELIMITER ;
@@ -927,6 +941,9 @@ BEGIN
     END IF;
     IF NOT (OLD.direccion_envio <=> NEW.direccion_envio) THEN
         SET v_cambios = CONCAT(v_cambios, 'direccion_envio: ', IFNULL(OLD.direccion_envio, 'NULL'), ' -> ', IFNULL(NEW.direccion_envio, 'NULL'), '; ');
+    END IF;
+    IF NOT (OLD.metodo_pago <=> NEW.metodo_pago) THEN
+        SET v_cambios = CONCAT(v_cambios, 'metodo_pago: ', IFNULL(OLD.metodo_pago, 'NULL'), ' -> ', IFNULL(NEW.metodo_pago, 'NULL'), '; ');
     END IF;
 
     IF v_cambios <> '' THEN
@@ -956,7 +973,8 @@ BEGIN
             CONCAT('id_orden=', IFNULL(OLD.id_orden, 'NULL')), ' | ',
             CONCAT('id_repartidor=', IFNULL(OLD.id_repartidor, 'NULL')), ' | ',
             CONCAT('costo_envio=', IFNULL(OLD.costo_envio, 'NULL')), ' | ',
-            CONCAT('direccion_envio=', IFNULL(OLD.direccion_envio, 'NULL'))), 60000)
+            CONCAT('direccion_envio=', IFNULL(OLD.direccion_envio, 'NULL')), ' | ',
+            CONCAT('metodo_pago=', IFNULL(OLD.metodo_pago, 'NULL'))), 60000)
     );
 END$$
 DELIMITER ;
@@ -981,7 +999,8 @@ BEGIN
             CONCAT('id_orden=', IFNULL(NEW.id_orden, 'NULL')), ' | ',
             CONCAT('metodo_pago=', IFNULL(NEW.metodo_pago, 'NULL')), ' | ',
             CONCAT('monto=', IFNULL(NEW.monto, 'NULL')), ' | ',
-            CONCAT('fecha_hora=', IFNULL(NEW.fecha_hora, 'NULL'))), 60000)
+            CONCAT('fecha_hora=', IFNULL(NEW.fecha_hora, 'NULL')), ' | ',
+            CONCAT('id_empleado=', IFNULL(NEW.id_empleado, 'NULL'))), 60000)
     );
 END$$
 DELIMITER ;
@@ -1005,6 +1024,9 @@ BEGIN
     END IF;
     IF NOT (OLD.fecha_hora <=> NEW.fecha_hora) THEN
         SET v_cambios = CONCAT(v_cambios, 'fecha_hora: ', IFNULL(OLD.fecha_hora, 'NULL'), ' -> ', IFNULL(NEW.fecha_hora, 'NULL'), '; ');
+    END IF;
+    IF NOT (OLD.id_empleado <=> NEW.id_empleado) THEN
+        SET v_cambios = CONCAT(v_cambios, 'id_empleado: ', IFNULL(OLD.id_empleado, 'NULL'), ' -> ', IFNULL(NEW.id_empleado, 'NULL'), '; ');
     END IF;
 
     IF v_cambios <> '' THEN
@@ -1034,7 +1056,8 @@ BEGIN
             CONCAT('id_orden=', IFNULL(OLD.id_orden, 'NULL')), ' | ',
             CONCAT('metodo_pago=', IFNULL(OLD.metodo_pago, 'NULL')), ' | ',
             CONCAT('monto=', IFNULL(OLD.monto, 'NULL')), ' | ',
-            CONCAT('fecha_hora=', IFNULL(OLD.fecha_hora, 'NULL'))), 60000)
+            CONCAT('fecha_hora=', IFNULL(OLD.fecha_hora, 'NULL')), ' | ',
+            CONCAT('id_empleado=', IFNULL(OLD.id_empleado, 'NULL'))), 60000)
     );
 END$$
 DELIMITER ;
@@ -1145,6 +1168,7 @@ BEGIN
             CONCAT('total_tarjeta=', IFNULL(NEW.total_tarjeta, 'NULL')), ' | ',
             CONCAT('total_transferencia=', IFNULL(NEW.total_transferencia, 'NULL')), ' | ',
             CONCAT('total_ventas=', IFNULL(NEW.total_ventas, 'NULL')), ' | ',
+            CONCAT('devoluciones_efectivo=', IFNULL(NEW.devoluciones_efectivo, 'NULL')), ' | ',
             CONCAT('efectivo_esperado=', IFNULL(NEW.efectivo_esperado, 'NULL')), ' | ',
             CONCAT('efectivo_contado=', IFNULL(NEW.efectivo_contado, 'NULL')), ' | ',
             CONCAT('diferencia=', IFNULL(NEW.diferencia, 'NULL')), ' | ',
@@ -1184,6 +1208,9 @@ BEGIN
     END IF;
     IF NOT (OLD.total_ventas <=> NEW.total_ventas) THEN
         SET v_cambios = CONCAT(v_cambios, 'total_ventas: ', IFNULL(OLD.total_ventas, 'NULL'), ' -> ', IFNULL(NEW.total_ventas, 'NULL'), '; ');
+    END IF;
+    IF NOT (OLD.devoluciones_efectivo <=> NEW.devoluciones_efectivo) THEN
+        SET v_cambios = CONCAT(v_cambios, 'devoluciones_efectivo: ', IFNULL(OLD.devoluciones_efectivo, 'NULL'), ' -> ', IFNULL(NEW.devoluciones_efectivo, 'NULL'), '; ');
     END IF;
     IF NOT (OLD.efectivo_esperado <=> NEW.efectivo_esperado) THEN
         SET v_cambios = CONCAT(v_cambios, 'efectivo_esperado: ', IFNULL(OLD.efectivo_esperado, 'NULL'), ' -> ', IFNULL(NEW.efectivo_esperado, 'NULL'), '; ');
@@ -1230,6 +1257,7 @@ BEGIN
             CONCAT('total_tarjeta=', IFNULL(OLD.total_tarjeta, 'NULL')), ' | ',
             CONCAT('total_transferencia=', IFNULL(OLD.total_transferencia, 'NULL')), ' | ',
             CONCAT('total_ventas=', IFNULL(OLD.total_ventas, 'NULL')), ' | ',
+            CONCAT('devoluciones_efectivo=', IFNULL(OLD.devoluciones_efectivo, 'NULL')), ' | ',
             CONCAT('efectivo_esperado=', IFNULL(OLD.efectivo_esperado, 'NULL')), ' | ',
             CONCAT('efectivo_contado=', IFNULL(OLD.efectivo_contado, 'NULL')), ' | ',
             CONCAT('diferencia=', IFNULL(OLD.diferencia, 'NULL')), ' | ',
@@ -1432,6 +1460,7 @@ BEGIN
             CONCAT('nombre=', IFNULL(NEW.nombre, 'NULL')), ' | ',
             CONCAT('descripcion=', IFNULL(NEW.descripcion, 'NULL')), ' | ',
             CONCAT('nivel_acceso=', IFNULL(NEW.nivel_acceso, 'NULL')), ' | ',
+            CONCAT('perfil_bd=', IFNULL(NEW.perfil_bd, 'NULL')), ' | ',
             CONCAT('activo=', IFNULL(NEW.activo, 'NULL'))), 60000)
     );
 END$$
@@ -1453,6 +1482,9 @@ BEGIN
     END IF;
     IF NOT (OLD.nivel_acceso <=> NEW.nivel_acceso) THEN
         SET v_cambios = CONCAT(v_cambios, 'nivel_acceso: ', IFNULL(OLD.nivel_acceso, 'NULL'), ' -> ', IFNULL(NEW.nivel_acceso, 'NULL'), '; ');
+    END IF;
+    IF NOT (OLD.perfil_bd <=> NEW.perfil_bd) THEN
+        SET v_cambios = CONCAT(v_cambios, 'perfil_bd: ', IFNULL(OLD.perfil_bd, 'NULL'), ' -> ', IFNULL(NEW.perfil_bd, 'NULL'), '; ');
     END IF;
     IF NOT (OLD.activo <=> NEW.activo) THEN
         SET v_cambios = CONCAT(v_cambios, 'activo: ', IFNULL(OLD.activo, 'NULL'), ' -> ', IFNULL(NEW.activo, 'NULL'), '; ');
@@ -1485,6 +1517,7 @@ BEGIN
             CONCAT('nombre=', IFNULL(OLD.nombre, 'NULL')), ' | ',
             CONCAT('descripcion=', IFNULL(OLD.descripcion, 'NULL')), ' | ',
             CONCAT('nivel_acceso=', IFNULL(OLD.nivel_acceso, 'NULL')), ' | ',
+            CONCAT('perfil_bd=', IFNULL(OLD.perfil_bd, 'NULL')), ' | ',
             CONCAT('activo=', IFNULL(OLD.activo, 'NULL'))), 60000)
     );
 END$$
@@ -1578,3 +1611,411 @@ BEGIN
 END$$
 DELIMITER ;
 
+
+-- ------------------------------------------------------------
+-- gastos
+-- ------------------------------------------------------------
+
+DROP TRIGGER IF EXISTS trg_aud_gastos_ai;
+DELIMITER $$
+CREATE DEFINER = 'trigger_runner'@'localhost' TRIGGER trg_aud_gastos_ai
+AFTER INSERT ON gastos
+FOR EACH ROW
+BEGIN
+    INSERT INTO auditoria (usuario, tabla, accion, detalles)
+    VALUES (
+        LEFT(CONCAT(USER(), IF(@usuario_app IS NULL, '', CONCAT(' (app: ', @usuario_app, ')'))), 100),
+        'gastos',
+        'INSERT',
+        LEFT(CONCAT(CONCAT('id_gasto=', NEW.id_gasto), ' | ',
+            CONCAT('concepto=', IFNULL(NEW.concepto, 'NULL')), ' | ',
+            CONCAT('categoria=', IFNULL(NEW.categoria, 'NULL')), ' | ',
+            CONCAT('monto=', IFNULL(NEW.monto, 'NULL')), ' | ',
+            CONCAT('fecha=', IFNULL(NEW.fecha, 'NULL')), ' | ',
+            CONCAT('id_empleado=', IFNULL(NEW.id_empleado, 'NULL')), ' | ',
+            CONCAT('observaciones=', IFNULL(NEW.observaciones, 'NULL'))), 60000)
+    );
+END$$
+DELIMITER ;
+
+DROP TRIGGER IF EXISTS trg_aud_gastos_au;
+DELIMITER $$
+CREATE DEFINER = 'trigger_runner'@'localhost' TRIGGER trg_aud_gastos_au
+AFTER UPDATE ON gastos
+FOR EACH ROW
+BEGIN
+    DECLARE v_cambios TEXT DEFAULT '';
+
+    IF NOT (OLD.concepto <=> NEW.concepto) THEN
+        SET v_cambios = CONCAT(v_cambios, 'concepto: ', IFNULL(OLD.concepto, 'NULL'), ' -> ', IFNULL(NEW.concepto, 'NULL'), '; ');
+    END IF;
+    IF NOT (OLD.categoria <=> NEW.categoria) THEN
+        SET v_cambios = CONCAT(v_cambios, 'categoria: ', IFNULL(OLD.categoria, 'NULL'), ' -> ', IFNULL(NEW.categoria, 'NULL'), '; ');
+    END IF;
+    IF NOT (OLD.monto <=> NEW.monto) THEN
+        SET v_cambios = CONCAT(v_cambios, 'monto: ', IFNULL(OLD.monto, 'NULL'), ' -> ', IFNULL(NEW.monto, 'NULL'), '; ');
+    END IF;
+    IF NOT (OLD.fecha <=> NEW.fecha) THEN
+        SET v_cambios = CONCAT(v_cambios, 'fecha: ', IFNULL(OLD.fecha, 'NULL'), ' -> ', IFNULL(NEW.fecha, 'NULL'), '; ');
+    END IF;
+    IF NOT (OLD.id_empleado <=> NEW.id_empleado) THEN
+        SET v_cambios = CONCAT(v_cambios, 'id_empleado: ', IFNULL(OLD.id_empleado, 'NULL'), ' -> ', IFNULL(NEW.id_empleado, 'NULL'), '; ');
+    END IF;
+    IF NOT (OLD.observaciones <=> NEW.observaciones) THEN
+        SET v_cambios = CONCAT(v_cambios, 'observaciones: ', IFNULL(OLD.observaciones, 'NULL'), ' -> ', IFNULL(NEW.observaciones, 'NULL'), '; ');
+    END IF;
+
+    IF v_cambios <> '' THEN
+        INSERT INTO auditoria (usuario, tabla, accion, detalles)
+        VALUES (
+            LEFT(CONCAT(USER(), IF(@usuario_app IS NULL, '', CONCAT(' (app: ', @usuario_app, ')'))), 100),
+            'gastos',
+            'UPDATE',
+            LEFT(CONCAT(CONCAT('id_gasto=', NEW.id_gasto), ' | ', v_cambios), 60000)
+        );
+    END IF;
+END$$
+DELIMITER ;
+
+DROP TRIGGER IF EXISTS trg_aud_gastos_ad;
+DELIMITER $$
+CREATE DEFINER = 'trigger_runner'@'localhost' TRIGGER trg_aud_gastos_ad
+AFTER DELETE ON gastos
+FOR EACH ROW
+BEGIN
+    INSERT INTO auditoria (usuario, tabla, accion, detalles)
+    VALUES (
+        LEFT(CONCAT(USER(), IF(@usuario_app IS NULL, '', CONCAT(' (app: ', @usuario_app, ')'))), 100),
+        'gastos',
+        'DELETE',
+        LEFT(CONCAT(CONCAT('id_gasto=', OLD.id_gasto), ' | ',
+            CONCAT('concepto=', IFNULL(OLD.concepto, 'NULL')), ' | ',
+            CONCAT('categoria=', IFNULL(OLD.categoria, 'NULL')), ' | ',
+            CONCAT('monto=', IFNULL(OLD.monto, 'NULL')), ' | ',
+            CONCAT('fecha=', IFNULL(OLD.fecha, 'NULL')), ' | ',
+            CONCAT('id_empleado=', IFNULL(OLD.id_empleado, 'NULL')), ' | ',
+            CONCAT('observaciones=', IFNULL(OLD.observaciones, 'NULL'))), 60000)
+    );
+END$$
+DELIMITER ;
+
+
+-- ------------------------------------------------------------
+-- pagos_nomina
+-- ------------------------------------------------------------
+
+DROP TRIGGER IF EXISTS trg_aud_pagos_nomina_ai;
+DELIMITER $$
+CREATE DEFINER = 'trigger_runner'@'localhost' TRIGGER trg_aud_pagos_nomina_ai
+AFTER INSERT ON pagos_nomina
+FOR EACH ROW
+BEGIN
+    INSERT INTO auditoria (usuario, tabla, accion, detalles)
+    VALUES (
+        LEFT(CONCAT(USER(), IF(@usuario_app IS NULL, '', CONCAT(' (app: ', @usuario_app, ')'))), 100),
+        'pagos_nomina',
+        'INSERT',
+        LEFT(CONCAT(CONCAT('id_pago_nomina=', NEW.id_pago_nomina), ' | ',
+            CONCAT('id_empleado=', IFNULL(NEW.id_empleado, 'NULL')), ' | ',
+            CONCAT('periodo_inicio=', IFNULL(NEW.periodo_inicio, 'NULL')), ' | ',
+            CONCAT('periodo_fin=', IFNULL(NEW.periodo_fin, 'NULL')), ' | ',
+            CONCAT('monto=', IFNULL(NEW.monto, 'NULL')), ' | ',
+            CONCAT('fecha_pago=', IFNULL(NEW.fecha_pago, 'NULL')), ' | ',
+            CONCAT('registrado_por=', IFNULL(NEW.registrado_por, 'NULL')), ' | ',
+            CONCAT('observaciones=', IFNULL(NEW.observaciones, 'NULL'))), 60000)
+    );
+END$$
+DELIMITER ;
+
+DROP TRIGGER IF EXISTS trg_aud_pagos_nomina_au;
+DELIMITER $$
+CREATE DEFINER = 'trigger_runner'@'localhost' TRIGGER trg_aud_pagos_nomina_au
+AFTER UPDATE ON pagos_nomina
+FOR EACH ROW
+BEGIN
+    DECLARE v_cambios TEXT DEFAULT '';
+
+    IF NOT (OLD.id_empleado <=> NEW.id_empleado) THEN
+        SET v_cambios = CONCAT(v_cambios, 'id_empleado: ', IFNULL(OLD.id_empleado, 'NULL'), ' -> ', IFNULL(NEW.id_empleado, 'NULL'), '; ');
+    END IF;
+    IF NOT (OLD.periodo_inicio <=> NEW.periodo_inicio) THEN
+        SET v_cambios = CONCAT(v_cambios, 'periodo_inicio: ', IFNULL(OLD.periodo_inicio, 'NULL'), ' -> ', IFNULL(NEW.periodo_inicio, 'NULL'), '; ');
+    END IF;
+    IF NOT (OLD.periodo_fin <=> NEW.periodo_fin) THEN
+        SET v_cambios = CONCAT(v_cambios, 'periodo_fin: ', IFNULL(OLD.periodo_fin, 'NULL'), ' -> ', IFNULL(NEW.periodo_fin, 'NULL'), '; ');
+    END IF;
+    IF NOT (OLD.monto <=> NEW.monto) THEN
+        SET v_cambios = CONCAT(v_cambios, 'monto: ', IFNULL(OLD.monto, 'NULL'), ' -> ', IFNULL(NEW.monto, 'NULL'), '; ');
+    END IF;
+    IF NOT (OLD.fecha_pago <=> NEW.fecha_pago) THEN
+        SET v_cambios = CONCAT(v_cambios, 'fecha_pago: ', IFNULL(OLD.fecha_pago, 'NULL'), ' -> ', IFNULL(NEW.fecha_pago, 'NULL'), '; ');
+    END IF;
+    IF NOT (OLD.registrado_por <=> NEW.registrado_por) THEN
+        SET v_cambios = CONCAT(v_cambios, 'registrado_por: ', IFNULL(OLD.registrado_por, 'NULL'), ' -> ', IFNULL(NEW.registrado_por, 'NULL'), '; ');
+    END IF;
+    IF NOT (OLD.observaciones <=> NEW.observaciones) THEN
+        SET v_cambios = CONCAT(v_cambios, 'observaciones: ', IFNULL(OLD.observaciones, 'NULL'), ' -> ', IFNULL(NEW.observaciones, 'NULL'), '; ');
+    END IF;
+
+    IF v_cambios <> '' THEN
+        INSERT INTO auditoria (usuario, tabla, accion, detalles)
+        VALUES (
+            LEFT(CONCAT(USER(), IF(@usuario_app IS NULL, '', CONCAT(' (app: ', @usuario_app, ')'))), 100),
+            'pagos_nomina',
+            'UPDATE',
+            LEFT(CONCAT(CONCAT('id_pago_nomina=', NEW.id_pago_nomina), ' | ', v_cambios), 60000)
+        );
+    END IF;
+END$$
+DELIMITER ;
+
+DROP TRIGGER IF EXISTS trg_aud_pagos_nomina_ad;
+DELIMITER $$
+CREATE DEFINER = 'trigger_runner'@'localhost' TRIGGER trg_aud_pagos_nomina_ad
+AFTER DELETE ON pagos_nomina
+FOR EACH ROW
+BEGIN
+    INSERT INTO auditoria (usuario, tabla, accion, detalles)
+    VALUES (
+        LEFT(CONCAT(USER(), IF(@usuario_app IS NULL, '', CONCAT(' (app: ', @usuario_app, ')'))), 100),
+        'pagos_nomina',
+        'DELETE',
+        LEFT(CONCAT(CONCAT('id_pago_nomina=', OLD.id_pago_nomina), ' | ',
+            CONCAT('id_empleado=', IFNULL(OLD.id_empleado, 'NULL')), ' | ',
+            CONCAT('periodo_inicio=', IFNULL(OLD.periodo_inicio, 'NULL')), ' | ',
+            CONCAT('periodo_fin=', IFNULL(OLD.periodo_fin, 'NULL')), ' | ',
+            CONCAT('monto=', IFNULL(OLD.monto, 'NULL')), ' | ',
+            CONCAT('fecha_pago=', IFNULL(OLD.fecha_pago, 'NULL')), ' | ',
+            CONCAT('registrado_por=', IFNULL(OLD.registrado_por, 'NULL')), ' | ',
+            CONCAT('observaciones=', IFNULL(OLD.observaciones, 'NULL'))), 60000)
+    );
+END$$
+DELIMITER ;
+
+
+-- ------------------------------------------------------------
+-- devoluciones
+-- ------------------------------------------------------------
+
+DROP TRIGGER IF EXISTS trg_aud_devoluciones_ai;
+DELIMITER $$
+CREATE DEFINER = 'trigger_runner'@'localhost' TRIGGER trg_aud_devoluciones_ai
+AFTER INSERT ON devoluciones
+FOR EACH ROW
+BEGIN
+    INSERT INTO auditoria (usuario, tabla, accion, detalles)
+    VALUES (
+        LEFT(CONCAT(USER(), IF(@usuario_app IS NULL, '', CONCAT(' (app: ', @usuario_app, ')'))), 100),
+        'devoluciones',
+        'INSERT',
+        LEFT(CONCAT(CONCAT('folio=', NEW.folio, ' (id=', NEW.id_devolucion, ')'), ' | ',
+            CONCAT('id_orden=', IFNULL(NEW.id_orden, 'NULL')), ' | ',
+            CONCAT('id_empleado=', IFNULL(NEW.id_empleado, 'NULL')), ' | ',
+            CONCAT('monto=', IFNULL(NEW.monto, 'NULL')), ' | ',
+            CONCAT('metodo_reembolso=', IFNULL(NEW.metodo_reembolso, 'NULL')), ' | ',
+            CONCAT('motivo=', IFNULL(NEW.motivo, 'NULL')), ' | ',
+            CONCAT('fecha_hora=', IFNULL(NEW.fecha_hora, 'NULL'))), 60000)
+    );
+END$$
+DELIMITER ;
+
+DROP TRIGGER IF EXISTS trg_aud_devoluciones_au;
+DELIMITER $$
+CREATE DEFINER = 'trigger_runner'@'localhost' TRIGGER trg_aud_devoluciones_au
+AFTER UPDATE ON devoluciones
+FOR EACH ROW
+BEGIN
+    DECLARE v_cambios TEXT DEFAULT '';
+
+    IF NOT (OLD.folio <=> NEW.folio) THEN
+        SET v_cambios = CONCAT(v_cambios, 'folio: ', IFNULL(OLD.folio, 'NULL'), ' -> ', IFNULL(NEW.folio, 'NULL'), '; ');
+    END IF;
+    IF NOT (OLD.id_orden <=> NEW.id_orden) THEN
+        SET v_cambios = CONCAT(v_cambios, 'id_orden: ', IFNULL(OLD.id_orden, 'NULL'), ' -> ', IFNULL(NEW.id_orden, 'NULL'), '; ');
+    END IF;
+    IF NOT (OLD.id_empleado <=> NEW.id_empleado) THEN
+        SET v_cambios = CONCAT(v_cambios, 'id_empleado: ', IFNULL(OLD.id_empleado, 'NULL'), ' -> ', IFNULL(NEW.id_empleado, 'NULL'), '; ');
+    END IF;
+    IF NOT (OLD.monto <=> NEW.monto) THEN
+        SET v_cambios = CONCAT(v_cambios, 'monto: ', IFNULL(OLD.monto, 'NULL'), ' -> ', IFNULL(NEW.monto, 'NULL'), '; ');
+    END IF;
+    IF NOT (OLD.metodo_reembolso <=> NEW.metodo_reembolso) THEN
+        SET v_cambios = CONCAT(v_cambios, 'metodo_reembolso: ', IFNULL(OLD.metodo_reembolso, 'NULL'), ' -> ', IFNULL(NEW.metodo_reembolso, 'NULL'), '; ');
+    END IF;
+    IF NOT (OLD.motivo <=> NEW.motivo) THEN
+        SET v_cambios = CONCAT(v_cambios, 'motivo: ', IFNULL(OLD.motivo, 'NULL'), ' -> ', IFNULL(NEW.motivo, 'NULL'), '; ');
+    END IF;
+    IF NOT (OLD.fecha_hora <=> NEW.fecha_hora) THEN
+        SET v_cambios = CONCAT(v_cambios, 'fecha_hora: ', IFNULL(OLD.fecha_hora, 'NULL'), ' -> ', IFNULL(NEW.fecha_hora, 'NULL'), '; ');
+    END IF;
+
+    IF v_cambios <> '' THEN
+        INSERT INTO auditoria (usuario, tabla, accion, detalles)
+        VALUES (
+            LEFT(CONCAT(USER(), IF(@usuario_app IS NULL, '', CONCAT(' (app: ', @usuario_app, ')'))), 100),
+            'devoluciones',
+            'UPDATE',
+            LEFT(CONCAT(CONCAT('folio=', NEW.folio, ' (id=', NEW.id_devolucion, ')'), ' | ', v_cambios), 60000)
+        );
+    END IF;
+END$$
+DELIMITER ;
+
+DROP TRIGGER IF EXISTS trg_aud_devoluciones_ad;
+DELIMITER $$
+CREATE DEFINER = 'trigger_runner'@'localhost' TRIGGER trg_aud_devoluciones_ad
+AFTER DELETE ON devoluciones
+FOR EACH ROW
+BEGIN
+    INSERT INTO auditoria (usuario, tabla, accion, detalles)
+    VALUES (
+        LEFT(CONCAT(USER(), IF(@usuario_app IS NULL, '', CONCAT(' (app: ', @usuario_app, ')'))), 100),
+        'devoluciones',
+        'DELETE',
+        LEFT(CONCAT(CONCAT('folio=', OLD.folio, ' (id=', OLD.id_devolucion, ')'), ' | ',
+            CONCAT('id_orden=', IFNULL(OLD.id_orden, 'NULL')), ' | ',
+            CONCAT('id_empleado=', IFNULL(OLD.id_empleado, 'NULL')), ' | ',
+            CONCAT('monto=', IFNULL(OLD.monto, 'NULL')), ' | ',
+            CONCAT('metodo_reembolso=', IFNULL(OLD.metodo_reembolso, 'NULL')), ' | ',
+            CONCAT('motivo=', IFNULL(OLD.motivo, 'NULL')), ' | ',
+            CONCAT('fecha_hora=', IFNULL(OLD.fecha_hora, 'NULL'))), 60000)
+    );
+END$$
+DELIMITER ;
+
+
+-- ------------------------------------------------------------
+-- actividades
+-- ------------------------------------------------------------
+
+DROP TRIGGER IF EXISTS trg_aud_actividades_ai;
+DELIMITER $$
+CREATE DEFINER = 'trigger_runner'@'localhost' TRIGGER trg_aud_actividades_ai
+AFTER INSERT ON actividades
+FOR EACH ROW
+BEGIN
+    INSERT INTO auditoria (usuario, tabla, accion, detalles)
+    VALUES (
+        LEFT(CONCAT(USER(), IF(@usuario_app IS NULL, '', CONCAT(' (app: ', @usuario_app, ')'))), 100),
+        'actividades',
+        'INSERT',
+        LEFT(CONCAT(CONCAT('id_actividad=', NEW.id_actividad), ' | ',
+            CONCAT('codigo=', IFNULL(NEW.codigo, 'NULL')), ' | ',
+            CONCAT('nombre=', IFNULL(NEW.nombre, 'NULL')), ' | ',
+            CONCAT('descripcion=', IFNULL(NEW.descripcion, 'NULL')), ' | ',
+            CONCAT('perfiles=', IFNULL(NEW.perfiles, 'NULL'))), 60000)
+    );
+END$$
+DELIMITER ;
+
+DROP TRIGGER IF EXISTS trg_aud_actividades_au;
+DELIMITER $$
+CREATE DEFINER = 'trigger_runner'@'localhost' TRIGGER trg_aud_actividades_au
+AFTER UPDATE ON actividades
+FOR EACH ROW
+BEGIN
+    DECLARE v_cambios TEXT DEFAULT '';
+
+    IF NOT (OLD.codigo <=> NEW.codigo) THEN
+        SET v_cambios = CONCAT(v_cambios, 'codigo: ', IFNULL(OLD.codigo, 'NULL'), ' -> ', IFNULL(NEW.codigo, 'NULL'), '; ');
+    END IF;
+    IF NOT (OLD.nombre <=> NEW.nombre) THEN
+        SET v_cambios = CONCAT(v_cambios, 'nombre: ', IFNULL(OLD.nombre, 'NULL'), ' -> ', IFNULL(NEW.nombre, 'NULL'), '; ');
+    END IF;
+    IF NOT (OLD.descripcion <=> NEW.descripcion) THEN
+        SET v_cambios = CONCAT(v_cambios, 'descripcion: ', IFNULL(OLD.descripcion, 'NULL'), ' -> ', IFNULL(NEW.descripcion, 'NULL'), '; ');
+    END IF;
+    IF NOT (OLD.perfiles <=> NEW.perfiles) THEN
+        SET v_cambios = CONCAT(v_cambios, 'perfiles: ', IFNULL(OLD.perfiles, 'NULL'), ' -> ', IFNULL(NEW.perfiles, 'NULL'), '; ');
+    END IF;
+
+    IF v_cambios <> '' THEN
+        INSERT INTO auditoria (usuario, tabla, accion, detalles)
+        VALUES (
+            LEFT(CONCAT(USER(), IF(@usuario_app IS NULL, '', CONCAT(' (app: ', @usuario_app, ')'))), 100),
+            'actividades',
+            'UPDATE',
+            LEFT(CONCAT(CONCAT('id_actividad=', NEW.id_actividad), ' | ', v_cambios), 60000)
+        );
+    END IF;
+END$$
+DELIMITER ;
+
+DROP TRIGGER IF EXISTS trg_aud_actividades_ad;
+DELIMITER $$
+CREATE DEFINER = 'trigger_runner'@'localhost' TRIGGER trg_aud_actividades_ad
+AFTER DELETE ON actividades
+FOR EACH ROW
+BEGIN
+    INSERT INTO auditoria (usuario, tabla, accion, detalles)
+    VALUES (
+        LEFT(CONCAT(USER(), IF(@usuario_app IS NULL, '', CONCAT(' (app: ', @usuario_app, ')'))), 100),
+        'actividades',
+        'DELETE',
+        LEFT(CONCAT(CONCAT('id_actividad=', OLD.id_actividad), ' | ',
+            CONCAT('codigo=', IFNULL(OLD.codigo, 'NULL')), ' | ',
+            CONCAT('nombre=', IFNULL(OLD.nombre, 'NULL')), ' | ',
+            CONCAT('descripcion=', IFNULL(OLD.descripcion, 'NULL')), ' | ',
+            CONCAT('perfiles=', IFNULL(OLD.perfiles, 'NULL'))), 60000)
+    );
+END$$
+DELIMITER ;
+
+
+-- ------------------------------------------------------------
+-- rol_actividades
+-- ------------------------------------------------------------
+
+DROP TRIGGER IF EXISTS trg_aud_rol_actividades_ai;
+DELIMITER $$
+CREATE DEFINER = 'trigger_runner'@'localhost' TRIGGER trg_aud_rol_actividades_ai
+AFTER INSERT ON rol_actividades
+FOR EACH ROW
+BEGIN
+    INSERT INTO auditoria (usuario, tabla, accion, detalles)
+    VALUES (
+        LEFT(CONCAT(USER(), IF(@usuario_app IS NULL, '', CONCAT(' (app: ', @usuario_app, ')'))), 100),
+        'rol_actividades',
+        'INSERT',
+        LEFT(CONCAT('id_rol=', NEW.id_rol, ' | ', 'id_actividad=', NEW.id_actividad), 60000)
+    );
+END$$
+DELIMITER ;
+
+DROP TRIGGER IF EXISTS trg_aud_rol_actividades_au;
+DELIMITER $$
+CREATE DEFINER = 'trigger_runner'@'localhost' TRIGGER trg_aud_rol_actividades_au
+AFTER UPDATE ON rol_actividades
+FOR EACH ROW
+BEGIN
+    DECLARE v_cambios TEXT DEFAULT '';
+
+
+
+    IF v_cambios <> '' THEN
+        INSERT INTO auditoria (usuario, tabla, accion, detalles)
+        VALUES (
+            LEFT(CONCAT(USER(), IF(@usuario_app IS NULL, '', CONCAT(' (app: ', @usuario_app, ')'))), 100),
+            'rol_actividades',
+            'UPDATE',
+            LEFT(CONCAT(CONCAT('id_rol=', NEW.id_rol, ' | ', 'id_actividad=', NEW.id_actividad), ' | ', v_cambios), 60000)
+        );
+    END IF;
+END$$
+DELIMITER ;
+
+DROP TRIGGER IF EXISTS trg_aud_rol_actividades_ad;
+DELIMITER $$
+CREATE DEFINER = 'trigger_runner'@'localhost' TRIGGER trg_aud_rol_actividades_ad
+AFTER DELETE ON rol_actividades
+FOR EACH ROW
+BEGIN
+    INSERT INTO auditoria (usuario, tabla, accion, detalles)
+    VALUES (
+        LEFT(CONCAT(USER(), IF(@usuario_app IS NULL, '', CONCAT(' (app: ', @usuario_app, ')'))), 100),
+        'rol_actividades',
+        'DELETE',
+        LEFT(CONCAT('id_rol=', OLD.id_rol, ' | ', 'id_actividad=', OLD.id_actividad), 60000)
+    );
+END$$
+DELIMITER ;

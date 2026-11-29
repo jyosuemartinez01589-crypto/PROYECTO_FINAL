@@ -8,7 +8,7 @@ require_once __DIR__ . '/../includes/csrf.php';
 require_once __DIR__ . '/../includes/layout.php';
 require_once __DIR__ . '/../includes/backup.php';
 
-requerirRol('admin');
+requerirActividad('respaldos.gestionar');
 
 // ---- Descarga (GET) ------------------------------------------------
 if (isset($_GET['descargar'])) {

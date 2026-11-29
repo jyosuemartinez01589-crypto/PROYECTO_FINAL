@@ -1,90 +1,116 @@
 -- ============================================================
--- TAQUERIA — 04_triggers.sql
--- Guardar en UTF-8.
- -- Escenario positivo: al insertar un detalle, el stock se 
- -- descuenta y la auditoría registra el cambio.
+-- TAQUERIA - 04_triggers.sql
+-- Triggers de negocio (inventario, validaciones y compras).
+-- Guardar en UTF-8. Ejecutar como root, despues de 03_user_roles.sql
+-- (el DEFINER de todos es trigger_runner).
+--
+-- Resumen:
+--   1. trg_ordenes_bi_validaciones          BEFORE INSERT ordenes
+--        - orden 'linea' exige cliente; orden 'local' exige empleado.
+--   2. trg_detalle_ordenes_stock            BEFORE INSERT detalle_ordenes
+--        - valida stock suficiente y descuenta insumos segun la receta.
+--   3. trg_detalle_ordenes_ai_auditoria     AFTER INSERT detalle_ordenes
+--   4. trg_ordenes_au_cancelar_stock_auditoria  AFTER UPDATE ordenes
+--        - al cancelar una orden devuelve el stock.
+--   5. trg_compras_bu_estado                BEFORE UPDATE compras
+--        - solo una compra 'pendiente' puede cambiar de estado.
+--   6. trg_compras_au_recibir_stock         AFTER UPDATE compras
+--        - al pasar a 'recibida' suma las cantidades al inventario.
+--
+-- Cambios respecto a la version anterior:
+--   * Se quito la regla "no se permiten platillos con receta en ordenes en
+--     linea": todos los platillos tienen receta (son sus ingredientes) y la
+--     regla impedia cualquier pedido en linea.
+--   * Se corrigio el mensaje de stock insuficiente (typo y espacios).
+--   * La auditoria usa USER() (quien se conecto) y no CURRENT_USER().
+--   * Nuevos: validaciones de ordenes y suma de stock en compras recibidas.
 -- ============================================================
 
 USE taqueria;
 SET NAMES utf8mb4;
 
+DROP TRIGGER IF EXISTS trg_ordenes_bi_validaciones;
 DROP TRIGGER IF EXISTS trg_detalle_ordenes_stock;
 DROP TRIGGER IF EXISTS trg_detalle_ordenes_ai_auditoria;
 DROP TRIGGER IF EXISTS trg_ordenes_au_cancelar_stock_auditoria;
+DROP TRIGGER IF EXISTS trg_compras_bu_estado;
+DROP TRIGGER IF EXISTS trg_compras_au_recibir_stock;
+
 -- ============================================================
--- TRIGGER 1 (BEFORE INSERT en detalle_ordenes):
--- 1) Escenario negativo B: receta en canal online produce error.
--- 2) Escenario negativo A: stock insuficiente produce error con mensaje legible.
--- 3) Descuenta el stock que corresponde en el inventario.
+-- TRIGGER 1 (BEFORE INSERT en ordenes): reglas condicionales por tipo.
+--   * 'linea' exige cliente (el pedido lo hace una cuenta del portal).
+--   * 'local' exige empleado (el mesero que tomo el pedido).
+-- ============================================================
+DELIMITER $$
+CREATE DEFINER = 'trigger_runner'@'localhost' TRIGGER trg_ordenes_bi_validaciones
+BEFORE INSERT ON ordenes
+FOR EACH ROW
+BEGIN
+    IF NEW.tipo_orden = 'linea' AND NEW.id_cliente IS NULL THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Las ordenes en linea requieren un cliente registrado';
+    END IF;
+
+    IF NEW.tipo_orden = 'local' AND NEW.id_empleado IS NULL THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Las ordenes locales requieren el empleado que las tomo';
+    END IF;
+END$$
+DELIMITER ;
+
+-- ============================================================
+-- TRIGGER 2 (BEFORE INSERT en detalle_ordenes):
+-- 1) Si algun insumo de la receta no alcanza, rechaza el INSERT con un
+--    mensaje legible (indica insumo, stock disponible y requerido).
+-- 2) Si alcanza, descuenta del inventario segun receta * cantidad.
 -- ============================================================
 DELIMITER $$
 CREATE DEFINER = 'trigger_runner'@'localhost' TRIGGER trg_detalle_ordenes_stock
 BEFORE INSERT ON detalle_ordenes
 FOR EACH ROW
 BEGIN
-DECLARE v_tipo_orden ENUM('linea','local');
-DECLARE v_tiene_receta INT DEFAULT 0;
-DECLARE v_insuficientes INT DEFAULT 0;
-DECLARE v_nombre_insumo VARCHAR(120);
-DECLARE v_stock_actual DECIMAL(10,3);
-DECLARE v_requerido DECIMAL(10,3);
-DECLARE v_msg VARCHAR(255);
+    DECLARE v_insuficientes INT DEFAULT 0;
+    DECLARE v_nombre_insumo VARCHAR(120);
+    DECLARE v_stock_actual DECIMAL(10,3);
+    DECLARE v_requerido DECIMAL(10,3);
+    DECLARE v_msg VARCHAR(255);
 
-SELECT tipo_orden
-INTO v_tipo_orden
-FROM ordenes
-WHERE id_orden = NEW.id_orden;
+    SELECT COUNT(*)
+      INTO v_insuficientes
+      FROM recetas AS r
+      JOIN inventario AS i ON i.id_inventario = r.id_inventario
+     WHERE r.id_platillo = NEW.id_platillo
+       AND i.stock < (r.cantidad * NEW.cantidad);
 
-SELECT COUNT(*)
-INTO v_tiene_receta
-FROM recetas
-WHERE id_platillo = NEW.id_platillo;
+    IF v_insuficientes > 0 THEN
+        SELECT i.nombre, i.stock, (r.cantidad * NEW.cantidad)
+          INTO v_nombre_insumo, v_stock_actual, v_requerido
+          FROM recetas AS r
+          JOIN inventario AS i ON i.id_inventario = r.id_inventario
+         WHERE r.id_platillo = NEW.id_platillo
+           AND i.stock < (r.cantidad * NEW.cantidad)
+         LIMIT 1;
 
--- Escenario negativo B: receta en canal online
-IF v_tipo_orden = 'linea' AND v_tiene_receta > 0 THEN
-    SIGNAL SQLSTATE '45000'
-    SET MESSAGE_TEXT = 'No se permiten platillos con receta en ordenes del canal en linea';
-END IF;
+        SET v_msg = CONCAT(
+            'Stock insuficiente de ', v_nombre_insumo,
+            ' (disponible: ', v_stock_actual, ', requerido: ', v_requerido, ')'
+        );
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = v_msg;
+    END IF;
 
--- Escenario negativo A: verificar si algún insumo no tiene stock suficiente
-SELECT COUNT(*)
-INTO v_insuficientes
-FROM recetas as r
-JOIN inventario as i ON i.id_inventario = r.id_inventario
-WHERE r.id_platillo = NEW.id_platillo
-AND i.stock < (r.cantidad * NEW.cantidad);
-
-IF v_insuficientes > 0 THEN
-    SELECT i.nombre, i.stock, (r.cantidad * NEW.cantidad)
-    INTO v_nombre_insumo, v_stock_actual, v_requerido
-    FROM recetas as r
-    JOIN inventario as i ON i.id_inventario = r.id_inventario
-    WHERE r.id_platillo = NEW.id_platillo
-    AND i.stock < (r.cantidad * NEW.cantidad)
-    LIMIT 1;
-
-    SET v_msg = CONCAT (
-        'Stock insufi0iente para ', v_nombre_insumo, ': disponible', v_stock_actual, 'requerido', v_requerido
-    );
-    SIGNAL SQLSTATE '45000'
-    SET MESSAGE_TEXT = v_msg;
-END IF;
-
--- Se descuenta del inventario según la receta y cantidad vendida
-UPDATE inventario as i
-JOIN recetas as r ON r.id_inventario = i.id_inventario
-SET i.stock = i.stock - (r.cantidad * NEW.cantidad)
-WHERE r.id_platillo = NEW.id_platillo;
+    UPDATE inventario AS i
+      JOIN recetas AS r ON r.id_inventario = i.id_inventario
+       SET i.stock = i.stock - (r.cantidad * NEW.cantidad)
+     WHERE r.id_platillo = NEW.id_platillo;
 END$$
 DELIMITER ;
 
 -- ============================================================
--- TRIGGER 2 (AFTER INSERT en detalle_ordenes):
--- Escenario positivo: Se registra en auditoria el detalle 
--- y el descuento de inventario hecho.
+-- TRIGGER 3 (AFTER INSERT en detalle_ordenes): auditoria del detalle
+-- y del descuento de inventario.
 -- ============================================================
 DELIMITER $$
-
 CREATE DEFINER = 'trigger_runner'@'localhost' TRIGGER trg_detalle_ordenes_ai_auditoria
 AFTER INSERT ON detalle_ordenes
 FOR EACH ROW
@@ -102,7 +128,7 @@ BEGIN
 
     INSERT INTO auditoria (usuario, tabla, accion, detalles)
     VALUES (
-        CURRENT_USER(),
+        LEFT(CONCAT(USER(), IF(@usuario_app IS NULL, '', CONCAT(' (app: ', @usuario_app, ')'))), 100),
         'detalle_ordenes',
         'INSERT_DETALLE_DESCUENTO_STOCK',
         CONCAT(
@@ -116,23 +142,22 @@ BEGIN
     );
 END$$
 DELIMITER ;
+
 -- ============================================================
--- TRIGGER 3 (AFTER UPDATE en ordenes):
--- Escenario positivo C: cancelar venta devuelve stock y audita.
--- cuando una orden pasa a 'cancelado' estando en otro estado, 
--- devuelve el stock y registra la cancelación en auditoria.
+-- TRIGGER 4 (AFTER UPDATE en ordenes): cuando una orden pasa a
+-- 'cancelado' devuelve el stock de todos sus platillos y lo audita.
 -- ============================================================
-DELIMITER  $$
+DELIMITER $$
 CREATE DEFINER = 'trigger_runner'@'localhost' TRIGGER trg_ordenes_au_cancelar_stock_auditoria
 AFTER UPDATE ON ordenes
 FOR EACH ROW
 BEGIN
     IF OLD.estado <> 'cancelado' AND NEW.estado = 'cancelado' THEN
-        UPDATE inventario as i
+        UPDATE inventario AS i
           JOIN (
               SELECT r.id_inventario, SUM(d.cantidad * r.cantidad) AS total_devolver
                 FROM detalle_ordenes d
-                JOIN recetas as r ON r.id_platillo = d.id_platillo
+                JOIN recetas AS r ON r.id_platillo = d.id_platillo
                WHERE d.id_orden = NEW.id_orden
                GROUP BY r.id_inventario
           ) dev ON dev.id_inventario = i.id_inventario
@@ -140,7 +165,7 @@ BEGIN
 
         INSERT INTO auditoria (usuario, tabla, accion, detalles)
         VALUES (
-            CURRENT_USER(),
+            LEFT(CONCAT(USER(), IF(@usuario_app IS NULL, '', CONCAT(' (app: ', @usuario_app, ')'))), 100),
             'ordenes',
             'CANCELAR_ORDEN_DEVOLVER_STOCK',
             CONCAT(
@@ -151,12 +176,83 @@ BEGIN
         );
     END IF;
 END$$
-
 DELIMITER ;
--- Verificar DEFINER y existencia de 3 triggers
+
+-- ============================================================
+-- TRIGGER 5 (BEFORE UPDATE en compras): control del cambio de estado.
+--   * Solo una compra 'pendiente' puede pasar a 'recibida' o 'cancelada'.
+--   * No se puede recibir una compra sin renglones.
+--   * Al recibir, si no se indico fecha_recepcion se pone la actual.
+-- ============================================================
+DELIMITER $$
+CREATE DEFINER = 'trigger_runner'@'localhost' TRIGGER trg_compras_bu_estado
+BEFORE UPDATE ON compras
+FOR EACH ROW
+BEGIN
+    DECLARE v_renglones INT DEFAULT 0;
+
+    IF OLD.estado <> NEW.estado THEN
+        IF OLD.estado <> 'pendiente' THEN
+            SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Una compra recibida o cancelada ya no puede cambiar de estado';
+        END IF;
+
+        IF NEW.estado = 'recibida' THEN
+            SELECT COUNT(*) INTO v_renglones
+              FROM detalle_compras
+             WHERE id_compra = OLD.id_compra;
+
+            IF v_renglones = 0 THEN
+                SIGNAL SQLSTATE '45000'
+                SET MESSAGE_TEXT = 'No se puede recibir una compra sin renglones';
+            END IF;
+
+            IF NEW.fecha_recepcion IS NULL THEN
+                SET NEW.fecha_recepcion = NOW();
+            END IF;
+        END IF;
+    END IF;
+END$$
+DELIMITER ;
+
+-- ============================================================
+-- TRIGGER 6 (AFTER UPDATE en compras): al pasar de 'pendiente' a
+-- 'recibida' suma al inventario lo comprado y lo audita.
+-- Una compra 'pendiente' o 'cancelada' NO afecta el stock.
+-- ============================================================
+DELIMITER $$
+CREATE DEFINER = 'trigger_runner'@'localhost' TRIGGER trg_compras_au_recibir_stock
+AFTER UPDATE ON compras
+FOR EACH ROW
+BEGIN
+    IF OLD.estado = 'pendiente' AND NEW.estado = 'recibida' THEN
+        UPDATE inventario AS i
+          JOIN (
+              SELECT id_inventario, SUM(cantidad) AS total_recibido
+                FROM detalle_compras
+               WHERE id_compra = NEW.id_compra
+               GROUP BY id_inventario
+          ) d ON d.id_inventario = i.id_inventario
+           SET i.stock = i.stock + d.total_recibido;
+
+        INSERT INTO auditoria (usuario, tabla, accion, detalles)
+        VALUES (
+            LEFT(CONCAT(USER(), IF(@usuario_app IS NULL, '', CONCAT(' (app: ', @usuario_app, ')'))), 100),
+            'compras',
+            'COMPRA_RECIBIDA_SUMAR_STOCK',
+            CONCAT(
+                'Compra ', NEW.folio, ' (ID ', NEW.id_compra,
+                ') recibida. Stock sumado al inventario segun sus renglones.'
+            )
+        );
+    END IF;
+END$$
+DELIMITER ;
+
+-- Verificar DEFINER y existencia de los 6 triggers de negocio
 SELECT
     TRIGGER_NAME, EVENT_MANIPULATION, EVENT_OBJECT_TABLE, ACTION_TIMING, DEFINER
 FROM information_schema.TRIGGERS
 WHERE TRIGGER_SCHEMA = 'taqueria'
+  AND TRIGGER_NAME NOT LIKE 'trg\_aud\_%'
 ORDER BY TRIGGER_NAME;
-

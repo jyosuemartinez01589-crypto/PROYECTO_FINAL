@@ -49,7 +49,104 @@ function requerirRol(array|string $roles): void
 
 function puedeAcceder(string $modulo): bool
 {
-    return estaLogueado() && puedeAccederARol($modulo, rolActual());
+    return estaLogueado() && puedeAccederModulo($modulo);
+}
+
+/** Nombre real del rol (roles.nombre); rolActual() es el perfil de conexion. */
+function rolNombreActual(): string
+{
+    return (string) ($_SESSION['rol_nombre'] ?? $_SESSION['rol'] ?? '');
+}
+
+function idEmpleadoActual(): int
+{
+    return (int) ($_SESSION['id_empleado'] ?? 0);
+}
+
+/**
+ * Actividades del rol de la sesion: ['codigo' => true]. Se consulta a la BD
+ * (rol_actividades) y se guarda 60 s en sesion para no repetir la consulta.
+ */
+function actividadesDelRol(): array
+{
+    static $cache = null;
+
+    if ($cache !== null) {
+        return $cache;
+    }
+
+    if (!estaLogueado() || esCliente()) {
+        return $cache = [];
+    }
+
+    $idRol = (int) ($_SESSION['id_rol'] ?? 0);
+    $guardado = $_SESSION['act_cache'] ?? null;
+
+    if (is_array($guardado) && (int) ($guardado['id_rol'] ?? -1) === $idRol
+        && (time() - (int) ($guardado['t'] ?? 0)) < 60 && is_array($guardado['a'] ?? null)) {
+        return $cache = $guardado['a'];
+    }
+
+    try {
+        $pdo = conectarSegunRol(rolActual());
+        $st = $pdo->prepare(
+            'SELECT a.codigo
+               FROM rol_actividades ra
+               JOIN actividades a ON a.id_actividad = ra.id_actividad
+              WHERE ra.id_rol = :r'
+        );
+        $st->execute([':r' => $idRol]);
+        $lista = array_fill_keys($st->fetchAll(PDO::FETCH_COLUMN), true);
+    } catch (Throwable $e) {
+        error_log('[taqueria] actividades del rol: ' . $e->getMessage());
+        $lista = [];
+    }
+
+    $_SESSION['act_cache'] = ['t' => time(), 'id_rol' => $idRol, 'a' => $lista];
+
+    return $cache = $lista;
+}
+
+/** ¿El rol de la sesion tiene esta actividad? El rol 'admin' siempre. */
+function puede(string $actividad): bool
+{
+    if (!estaLogueado() || esCliente()) {
+        return false;
+    }
+
+    if (rolNombreActual() === 'admin') {
+        return true;
+    }
+
+    return isset(actividadesDelRol()[$actividad]);
+}
+
+/** Olvida la copia de actividades (se llama al editar roles). */
+function olvidarActividades(): void
+{
+    unset($_SESSION['act_cache']);
+}
+
+/** Exige una actividad; si no la tiene, regresa al inicio con un aviso. */
+function requerirActividad(string $actividad): void
+{
+    requerirLogin();
+
+    if (!puede($actividad)) {
+        setFlash('warning', 'No tienes permiso para abrir esa sección.');
+        redirect('index.php?mod=dashboard');
+    }
+}
+
+/** Exige ser cliente del portal. */
+function requerirCliente(): void
+{
+    requerirLogin();
+
+    if (!esCliente()) {
+        setFlash('warning', 'Esa sección es solo para clientes.');
+        redirect('index.php?mod=dashboard');
+    }
 }
 
 /**
@@ -124,7 +221,7 @@ function buscarStaff(PDO $pdo, string $username): ?array
     $stmt = $pdo->prepare(
         'SELECT u.id_usuario, u.username, u.password_hash, u.id_empleado,
                 u.activo AS usuario_activo,
-                r.nombre AS rol, r.nivel_acceso, r.activo AS rol_activo
+                r.id_rol, r.nombre AS rol, r.perfil_bd, r.nivel_acceso, r.activo AS rol_activo
            FROM usuarios u
            JOIN roles r ON r.id_rol = u.id_rol
           WHERE u.username = :username
@@ -199,6 +296,8 @@ function intentarLogin(string $identificador, string $password): array
             'username'     => (string) $registro['nombre'],
             'id_empleado'  => 0,
             'rol'          => 'cliente',
+            'rol_nombre'   => 'cliente',
+            'id_rol'       => 0,
             'nivel_acceso' => 0,
             'tipo'         => 'cliente',
         ];
@@ -207,7 +306,8 @@ function intentarLogin(string $identificador, string $password): array
             return ['ok' => false, 'error' => 'Tu cuenta o rol se encuentra inactivo.'];
         }
 
-        $rol = strtolower(trim((string) $registro['rol']));
+        $rolNombre = strtolower(trim((string) $registro['rol']));
+        $rol = strtolower(trim((string) ($registro['perfil_bd'] ?? $registro['rol'])));
 
         if (!in_array($rol, ROLES_STAFF, true)) {
             return ['ok' => false, 'error' => 'Tu rol no tiene un panel configurado. Contacta al administrador.'];
@@ -217,7 +317,9 @@ function intentarLogin(string $identificador, string $password): array
             'usuario_id'   => (int) $registro['id_usuario'],
             'username'     => (string) $registro['username'],
             'id_empleado'  => (int) $registro['id_empleado'],
-            'rol'          => $rol,
+            'rol'          => $rol,          // perfil de conexion/panel (app_<perfil>)
+            'rol_nombre'   => $rolNombre,    // nombre real del rol (para las actividades)
+            'id_rol'       => (int) $registro['id_rol'],
             'nivel_acceso' => (int) $registro['nivel_acceso'],
             'tipo'         => 'staff',
         ];

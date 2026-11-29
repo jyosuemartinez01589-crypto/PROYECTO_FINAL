@@ -11,7 +11,7 @@ SET NAMES utf8mb4;
 
 -- ============================================================
 -- NIVEL 1: CONSULTAS SENCILLAS DE SANIDAD (SMOKE TESTS / DQL)
--- Verifican que la carga inicial (seed) y catálogos estén íntegros
+-- Verifican que la carga inicial (seed) y catálogos estén íntegros.
 -- ============================================================
 
 -- QA-S01: Conteo rápido de registros por tabla principal
@@ -340,9 +340,10 @@ CALL sp_reporte_platillos_sin_venta('2026-11-16', '2026-11-21');
 -- Cada sentencia debe abortar con error controlado (CHECK / 45000).
 -- ============================================================
 /*
--- QA-N01 (Trigger): Platillo con receta en orden 'linea' -> SQLSTATE 45000
-INSERT INTO detalle_ordenes (id_orden, id_platillo, cantidad, precio_unitario, subtotal)
-VALUES (11, 1, 1, 18.00, 18.00);
+-- QA-N01 (Trigger): Orden 'linea' sin cliente -> SQLSTATE 45000
+-- (v2: se quito la regla de receta en linea; ahora se exige cliente en linea)
+INSERT INTO ordenes (folio, id_cliente, id_empleado, tipo_orden, estado, total)
+VALUES ('O-ERR-0001', NULL, NULL, 'linea', 'pendiente', 0.00);
 
 -- QA-N02 (Trigger): Stock insuficiente en frontera (Cilantro = 0.800 kg, pide 0.805 kg) -> SQLSTATE 45000.
 INSERT INTO detalle_ordenes (id_orden, id_platillo, cantidad, precio_unitario, subtotal)
@@ -423,4 +424,36 @@ activo = 1
 WHERE username = 'admin';
 
 DELETE FROM login_intentos WHERE identificador = 'admin';
+*/
+
+-- ============================================================
+-- QA-V2: PRUEBAS DE LAS FUNCIONES NUEVAS (ejecutar una por una)
+-- ============================================================
+/*
+-- QA-V2-01 (SP Cancelar): orden ya cobrada -> 45000 'registra una devolucion'
+CALL sp_cancelar_orden(7, 2, 'Prueba', 0);
+
+-- QA-V2-02 (SP Cancelar): mesero intenta cancelar orden de otro -> 45000
+CALL sp_cancelar_orden(13, 4, 'Prueba', 1);
+
+-- QA-V2-03 (SP Devolucion): monto mayor a lo cobrado -> 45000
+CALL sp_registrar_devolucion(7, 9999.00, 'efectivo', 'Prueba', 2, @f, @r);
+
+-- QA-V2-04 (SP Devolucion): orden sin pagos -> 45000
+CALL sp_registrar_devolucion(13, 10.00, 'efectivo', 'Prueba', 2, @f, @r);
+
+-- QA-V2-05 (SP Corte): abrir dos cortes con el mismo cajero -> 45000
+CALL sp_abrir_corte_caja(2, 500.00, @c1);
+CALL sp_abrir_corte_caja(2, 500.00, @c2);
+
+-- QA-V2-06 (Trigger compras): recibir compra y verificar stock (positivo)
+SELECT stock FROM inventario WHERE id_inventario = 14;           -- antes
+UPDATE compras SET estado = 'recibida' WHERE folio = 'C-2026-0004';
+SELECT stock FROM inventario WHERE id_inventario = 14;           -- +120 refrescos
+
+-- QA-V2-07 (Trigger compras): recibir otra vez -> 45000
+UPDATE compras SET estado = 'cancelada' WHERE folio = 'C-2026-0004';
+
+-- QA-V2-08 (Reporte): la ganancia neta cuadra con sus partes
+CALL sp_reporte_ganancia_neta('2026-11-01', '2026-11-30');
 */

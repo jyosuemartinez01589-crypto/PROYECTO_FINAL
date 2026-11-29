@@ -1,9 +1,10 @@
 <?php
-// modules/dashboards/cajero.php — Panel de caja (rol: cajero)
+// modules/dashboards/cajero.php — Panel de caja (perfil: cajero)
 
-$idEmpleado = (int) ($_SESSION['id_empleado'] ?? 0);
+$idEmpleado = idEmpleadoActual();
 $misVentas = ['c' => 0, 't' => 0];
 $pagosHoy = $porCobrar = [];
+$pendientes = ['n' => 0, 'saldo' => 0];
 $corte = null;
 
 $pdo = seguro(fn() => conexionApp(), null, 'conexión a la base de datos');
@@ -41,75 +42,96 @@ if ($pdo instanceof PDO) {
         return $st->fetch() ?: null;
     }, null, 'corte de caja');
 
+    // Mismo criterio que el módulo Cobros: pedidos no cancelados que aún no son venta.
+    $pendientes = seguro(fn() => $pdo->query(
+        "SELECT COUNT(*) AS n, COALESCE(SUM(o.total - COALESCE(p.pagado, 0)), 0) AS saldo
+           FROM ordenes o
+           LEFT JOIN (SELECT id_orden, SUM(monto) AS pagado FROM pagos GROUP BY id_orden) p
+                  ON p.id_orden = o.id_orden
+          WHERE o.estado <> 'cancelado'
+            AND NOT EXISTS (SELECT 1 FROM ventas v WHERE v.id_orden = o.id_orden)"
+    )->fetch() ?: ['n' => 0, 'saldo' => 0], $pendientes, 'pedidos por cobrar');
+
     $porCobrar = seguro(fn() => $pdo->query(
         "SELECT o.folio, o.tipo_orden, o.estado, o.total,
-                COALESCE(p.pagado, 0) AS pagado,
                 (o.total - COALESCE(p.pagado, 0)) AS saldo
            FROM ordenes o
            LEFT JOIN (SELECT id_orden, SUM(monto) AS pagado FROM pagos GROUP BY id_orden) p
                   ON p.id_orden = o.id_orden
-          WHERE o.estado IN ('listo', 'entregado')
-            AND o.total > COALESCE(p.pagado, 0)
+          WHERE o.estado <> 'cancelado'
+            AND NOT EXISTS (SELECT 1 FROM ventas v WHERE v.id_orden = o.id_orden)
           ORDER BY o.fecha_hora
-          LIMIT 20"
-    )->fetchAll(), [], 'órdenes por cobrar');
+          LIMIT 8"
+    )->fetchAll(), [], 'pedidos por cobrar');
 }
 
 $totalPagosHoy = array_sum(array_map(fn($p) => (float) $p['total'], $pagosHoy));
 
-layoutInicio('Dashboard de caja', 'Cobros, ventas y corte de caja');
+layoutInicio('Panel de caja', 'Cobros, devoluciones y corte de caja');
 ?>
-<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+<div class="mb-8 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
     <?php
-    ui_tarjeta('Mis ventas hoy', formatoMoneda($misVentas['t']), (int) $misVentas['c'] . ' ventas registradas por ti', 'text-emerald-700');
-    ui_tarjeta('Cobrado hoy (caja)', formatoMoneda($totalPagosHoy), 'Todos los métodos de pago');
-    ui_tarjeta('Por cobrar', (string) count($porCobrar), 'Órdenes con saldo pendiente', count($porCobrar) > 0 ? 'text-amber-600' : 'text-slate-900');
+    ui_tarjeta('Mis ventas hoy', formatoMoneda($misVentas['t']), (int) $misVentas['c'] . ' ventas registradas por ti', 'text-emerald-700', '💰');
+    ui_tarjeta('Cobrado hoy (caja)', formatoMoneda($totalPagosHoy), 'Todos los métodos de pago', 'text-stone-900', '💵');
+    ui_tarjeta('Por cobrar', (string) (int) $pendientes['n'], formatoMoneda($pendientes['saldo']) . ' de saldo pendiente', (int) $pendientes['n'] > 0 ? 'text-amber-600' : 'text-stone-900', '🧾');
     ui_tarjeta(
         'Corte de caja',
         $corte ? 'Abierto' : 'Sin corte abierto',
-        $corte ? 'Desde ' . $corte['fecha_apertura'] . ' · fondo ' . formatoMoneda($corte['fondo_inicial']) : 'Abre uno antes de cobrar',
-        $corte ? 'text-emerald-700' : 'text-rose-600'
+        $corte ? 'Desde ' . date('d/m H:i', strtotime((string) $corte['fecha_apertura'])) . ' · fondo ' . formatoMoneda($corte['fondo_inicial']) : 'Ábrelo antes de cobrar',
+        $corte ? 'text-emerald-700' : 'text-rose-600',
+        '🧮'
     );
     ?>
 </div>
 
-<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-    <section class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm lg:col-span-2">
-        <h2 class="font-semibold text-slate-900 mb-3">Órdenes por cobrar</h2>
-        <?php if ($porCobrar === []): ?>
-            <p class="text-sm text-slate-500">No hay órdenes con saldo pendiente.</p>
-        <?php else: ?>
-            <table class="w-full text-sm">
-                <thead><tr class="text-left text-slate-500 border-b"><th class="py-1.5">Folio</th><th>Tipo</th><th>Estado</th><th class="text-right">Total</th><th class="text-right">Saldo</th></tr></thead>
-                <tbody>
-                <?php foreach ($porCobrar as $o): ?>
-                    <tr class="border-b border-slate-100">
-                        <td class="py-1.5 font-medium"><?= e($o['folio']) ?></td>
-                        <td><?= e(ucfirst($o['tipo_orden'])) ?></td>
-                        <td><?= ui_badge_estado($o['estado']) ?></td>
-                        <td class="text-right"><?= formatoMoneda($o['total']) ?></td>
-                        <td class="text-right font-semibold text-amber-700"><?= formatoMoneda($o['saldo']) ?></td>
-                    </tr>
-                <?php endforeach; ?>
-                </tbody>
-            </table>
-        <?php endif; ?>
-    </section>
+<div class="mb-8 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <?php
+    ui_acceso('cobros', '💵', 'Cobros', 'Cobrar pedidos del local y entregas en línea');
+    ui_acceso('corte_caja', '🧮', 'Corte de caja', $corte ? 'Cerrar tu corte' : 'Abrir tu corte');
+    ui_acceso('devoluciones', '↩️', 'Devoluciones', 'Reembolsar lo ya cobrado');
+    ui_acceso('ventas', '📈', 'Ventas', 'Historial de ventas');
+    ?>
+</div>
 
-    <section class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
-        <h2 class="font-semibold text-slate-900 mb-3">Pagos de hoy por método</h2>
+<div class="grid grid-cols-1 gap-6 lg:grid-cols-3">
+    <div class="lg:col-span-2">
+        <?php ui_seccion('Pedidos por cobrar', 'Los 8 más antiguos', puedeAcceder('cobros') ? '<a href="index.php?mod=cobros" class="text-xs font-semibold text-brand-700 hover:underline">Ir a cobros →</a>' : ''); ?>
+            <?php if ($porCobrar === []): ?>
+                <?php ui_vacio('No hay pedidos por cobrar.', '✅'); ?>
+            <?php else: ?>
+                <div class="overflow-x-auto">
+                    <table class="tbl">
+                        <thead><tr><th>Folio</th><th>Tipo</th><th>Estado</th><th class="text-right">Total</th><th class="text-right">Saldo</th></tr></thead>
+                        <tbody>
+                        <?php foreach ($porCobrar as $o): ?>
+                            <tr>
+                                <td class="font-semibold"><?= e($o['folio']) ?></td>
+                                <td><?= ui_badge_estado($o['tipo_orden']) ?></td>
+                                <td><?= ui_badge_estado($o['estado']) ?></td>
+                                <td class="text-right"><?= e(formatoMoneda($o['total'])) ?></td>
+                                <td class="text-right font-semibold text-brand-700"><?= e(formatoMoneda($o['saldo'])) ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            <?php endif; ?>
+        <?php ui_seccion_fin(); ?>
+    </div>
+
+    <?php ui_seccion('Pagos de hoy por método'); ?>
         <?php if ($pagosHoy === []): ?>
-            <p class="text-sm text-slate-500">Aún no hay pagos hoy.</p>
+            <?php ui_vacio('Aún no hay pagos hoy.', '💵'); ?>
         <?php else: ?>
-            <ul class="text-sm divide-y divide-slate-100">
+            <ul class="divide-y divide-stone-100 text-sm">
                 <?php foreach ($pagosHoy as $p): ?>
-                    <li class="py-2 flex justify-between">
-                        <span><?= e(ucfirst($p['metodo_pago'])) ?> <span class="text-slate-400">(<?= (int) $p['n'] ?>)</span></span>
-                        <span class="font-medium"><?= formatoMoneda($p['total']) ?></span>
+                    <li class="flex items-center justify-between px-5 py-3">
+                        <span class="flex items-center gap-2"><?= ui_badge_estado($p['metodo_pago']) ?> <span class="text-stone-400">(<?= (int) $p['n'] ?>)</span></span>
+                        <span class="font-semibold"><?= e(formatoMoneda($p['total'])) ?></span>
                     </li>
                 <?php endforeach; ?>
             </ul>
         <?php endif; ?>
-    </section>
+    <?php ui_seccion_fin(); ?>
 </div>
-<?php layoutFin();
+<?php layoutFin(); ?>

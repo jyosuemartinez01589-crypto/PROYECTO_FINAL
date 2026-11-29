@@ -81,3 +81,47 @@ FLUSH PRIVILEGES;
 
 SHOW GRANTS FOR 'app_backup'@'localhost';
 SHOW GRANTS FOR 'app_login'@'localhost';
+
+-- ============================================================
+-- v2: nuevos procedimientos y sus permisos EXECUTE
+-- (los procedimientos viven en 05_procedures.sql; este archivo va despues)
+-- ============================================================
+DROP PROCEDURE IF EXISTS sp_cliente_mis_pedidos;
+
+DELIMITER $$
+CREATE PROCEDURE sp_cliente_mis_pedidos(IN p_id_cliente INT UNSIGNED)
+BEGIN
+    SELECT
+        o.id_orden,
+        o.folio,
+        o.estado,
+        o.total,
+        o.fecha_hora,
+        pl.direccion_envio,
+        pl.costo_envio,
+        pl.metodo_pago,
+        (SELECT GROUP_CONCAT(CONCAT(d.cantidad, ' x ', p.nombre) ORDER BY p.nombre SEPARATOR ', ')
+           FROM detalle_ordenes d
+           JOIN platillos p ON p.id_platillo = d.id_platillo
+          WHERE d.id_orden = o.id_orden) AS resumen
+    FROM ordenes o
+    LEFT JOIN pedidos_en_linea pl ON pl.id_orden = o.id_orden
+    WHERE o.id_cliente = p_id_cliente
+    ORDER BY o.fecha_hora DESC
+    LIMIT 30;
+END$$
+DELIMITER ;
+
+GRANT EXECUTE ON PROCEDURE taqueria.sp_cliente_mis_pedidos    TO 'app_portal_cliente'@'localhost';
+GRANT EXECUTE ON PROCEDURE taqueria.sp_siguiente_folio_orden  TO 'app_portal_cliente'@'localhost';
+GRANT EXECUTE ON PROCEDURE taqueria.sp_siguiente_folio_orden  TO 'app_mesero'@'localhost';
+GRANT EXECUTE ON PROCEDURE taqueria.sp_cancelar_orden         TO 'app_mesero'@'localhost';
+GRANT EXECUTE ON PROCEDURE taqueria.sp_cancelar_orden         TO 'app_cajero'@'localhost';
+GRANT EXECUTE ON PROCEDURE taqueria.sp_abrir_corte_caja       TO 'app_cajero'@'localhost';
+GRANT EXECUTE ON PROCEDURE taqueria.sp_registrar_devolucion   TO 'app_cajero'@'localhost';
+GRANT EXECUTE ON PROCEDURE taqueria.sp_reporte_inversion_ingredientes TO 'app_auditor'@'localhost';
+GRANT EXECUTE ON PROCEDURE taqueria.sp_reporte_pago_empleados         TO 'app_auditor'@'localhost';
+GRANT EXECUTE ON PROCEDURE taqueria.sp_reporte_gastos_generales       TO 'app_auditor'@'localhost';
+GRANT EXECUTE ON PROCEDURE taqueria.sp_reporte_ganancia_neta          TO 'app_auditor'@'localhost';
+
+FLUSH PRIVILEGES;

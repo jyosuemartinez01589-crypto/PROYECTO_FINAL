@@ -1,7 +1,8 @@
 <?php
 // modules/dashboard.php
-// Enrutador: carga el panel que corresponde al rol de la sesión
-// (modules/dashboards/<rol>.php). El rol sale de roles.nombre en la BD.
+// Enrutador: carga el panel que corresponde al PERFIL del rol de la sesión
+// (modules/dashboards/<perfil>.php). El perfil sale de roles.perfil_bd en la BD
+// y es el mismo que decide con qué cuenta de MySQL (app_<perfil>) se conecta.
 
 iniciarSesionSegura();
 
@@ -13,7 +14,7 @@ require_once __DIR__ . '/../includes/layout.php';
 
 requerirLogin('modules/auth/login.php');
 
-// Obtén el rol actual del usuario
+// Perfil de la sesión (rolActual() devuelve el perfil, no el nombre del rol)
 $rolDashboard = rolActual();
 
 // Define la lista de roles que tienen un dashboard

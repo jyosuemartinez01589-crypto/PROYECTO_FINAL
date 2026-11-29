@@ -1,4 +1,4 @@
--- 01_schema.sql
+-- 01_schema_prueba1.sql
 -- Consultas avanzadas para probar la creación y funcionamiento de la base de datos taqueria
 
 USE taqueria;

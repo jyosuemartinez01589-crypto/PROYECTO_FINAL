@@ -171,6 +171,8 @@ CREATE TABLE ordenes (
     fecha_hora DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     total DECIMAL(10,2) NOT NULL DEFAULT 0
         CHECK (total >= 0),
+    motivo_cancelacion VARCHAR(200) NULL,
+    cancelado_por INT UNSIGNED NULL,
 
     FOREIGN KEY (id_cliente)
         REFERENCES clientes(id_cliente)
@@ -178,7 +180,11 @@ CREATE TABLE ordenes (
 
     FOREIGN KEY (id_empleado)
         REFERENCES empleados(id_empleado)
-        ON DELETE RESTRICT ON UPDATE CASCADE
+        ON DELETE RESTRICT ON UPDATE CASCADE,
+
+    FOREIGN KEY (cancelado_por)
+        REFERENCES empleados(id_empleado)
+        ON DELETE SET NULL ON UPDATE CASCADE
 );
 
 -- ============================================================
@@ -240,6 +246,9 @@ CREATE TABLE pedidos_en_linea (
     costo_envio DECIMAL(10,2) NOT NULL DEFAULT 0
         CHECK (costo_envio >= 0),
     direccion_envio VARCHAR(200) NOT NULL,
+    -- Forma de pago que elige el cliente; el cajero la cobra al entregar.
+    metodo_pago ENUM('efectivo','tarjeta','transferencia')
+        NOT NULL DEFAULT 'efectivo',
 
     FOREIGN KEY (id_orden)
         REFERENCES ordenes(id_orden)
@@ -266,10 +275,15 @@ CREATE TABLE pagos (
     monto DECIMAL(10,2) NOT NULL
         CHECK (monto > 0),
     fecha_hora DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    id_empleado INT UNSIGNED NULL,        -- cajero que cobro (el corte suma solo sus pagos)
 
     FOREIGN KEY (id_orden)
         REFERENCES ordenes(id_orden)
-        ON DELETE RESTRICT ON UPDATE CASCADE
+        ON DELETE RESTRICT ON UPDATE CASCADE,
+
+    FOREIGN KEY (id_empleado)
+        REFERENCES empleados(id_empleado)
+        ON DELETE SET NULL ON UPDATE CASCADE
 );
 
 -- ============================================================
@@ -315,6 +329,8 @@ CREATE TABLE cortes_caja (
         CHECK (total_transferencia >= 0),
     total_ventas DECIMAL(10,2) NOT NULL DEFAULT 0
         CHECK (total_ventas >= 0),
+    devoluciones_efectivo DECIMAL(10,2) NOT NULL DEFAULT 0
+        CHECK (devoluciones_efectivo >= 0),
     efectivo_esperado DECIMAL(10,2) NOT NULL DEFAULT 0
         CHECK (efectivo_esperado >= 0),
     efectivo_contado DECIMAL(10,2)
@@ -409,10 +425,14 @@ CREATE TABLE roles (
     descripcion VARCHAR(200),
     nivel_acceso TINYINT UNSIGNED NOT NULL
         CHECK (nivel_acceso BETWEEN 1 AND 10),
+    -- Perfil de conexion: con que cuenta de MySQL (app_<perfil>) y con que
+    -- panel trabaja este rol. Un rol nuevo hereda los permisos de BD de su perfil.
+    perfil_bd ENUM('admin','auditor','cajero','mesero','cocinero')
+        NOT NULL DEFAULT 'mesero',
     activo TINYINT(1) NOT NULL DEFAULT 1
 );
 
--- ==========================================0==================
+-- ============================================================
 -- 19. USUARIOS (personal que inicia sesión en la app local)
 -- password_hash debe guardar un hash seguro, nunca texto plano.
 -- Los clientes del portal en línea inician sesión desde `clientes`.
@@ -456,7 +476,120 @@ CREATE TABLE auditoria (
 );
 
 -- ============================================================
--- 21. INDICES JUSTIFICADOS
+-- 21. ACTIVIDADES Y PERMISOS POR ROL (los administra el admin desde la app)
+-- actividades = catalogo de lo que se puede hacer en el sistema.
+-- perfiles    = con que perfiles de conexion es compatible la actividad
+--               (la BD solo permite lo que la cuenta app_<perfil> puede).
+-- rol_actividades = que actividades tiene cada rol (N:M).
+-- ============================================================
+
+CREATE TABLE actividades (
+    id_actividad INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    codigo VARCHAR(50) NOT NULL UNIQUE,
+    nombre VARCHAR(100) NOT NULL,
+    descripcion VARCHAR(200),
+    perfiles SET('admin','auditor','cajero','mesero','cocinero') NOT NULL
+);
+
+CREATE TABLE rol_actividades (
+    id_rol INT UNSIGNED NOT NULL,
+    id_actividad INT UNSIGNED NOT NULL,
+    PRIMARY KEY (id_rol, id_actividad),
+
+    FOREIGN KEY (id_rol)
+        REFERENCES roles(id_rol)
+        ON DELETE CASCADE ON UPDATE CASCADE,
+
+    FOREIGN KEY (id_actividad)
+        REFERENCES actividades(id_actividad)
+        ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+-- ============================================================
+-- 22. GASTOS GENERALES (renta, servicios, mantenimiento...)
+-- ============================================================
+
+CREATE TABLE gastos (
+    id_gasto INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    concepto VARCHAR(120) NOT NULL,
+    categoria ENUM(
+        'renta',
+        'servicios',
+        'mantenimiento',
+        'publicidad',
+        'impuestos',
+        'otros'
+    ) NOT NULL DEFAULT 'otros',
+    monto DECIMAL(10,2) NOT NULL
+        CHECK (monto > 0),
+    fecha DATE NOT NULL,
+    id_empleado INT UNSIGNED NULL,        -- quien lo registro
+    observaciones VARCHAR(200) NULL,
+
+    FOREIGN KEY (id_empleado)
+        REFERENCES empleados(id_empleado)
+        ON DELETE SET NULL ON UPDATE CASCADE
+);
+
+-- ============================================================
+-- 23. PAGOS DE NOMINA (pago de empleados)
+-- ============================================================
+
+CREATE TABLE pagos_nomina (
+    id_pago_nomina INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    id_empleado INT UNSIGNED NOT NULL,
+    periodo_inicio DATE NOT NULL,
+    periodo_fin DATE NOT NULL,
+    monto DECIMAL(10,2) NOT NULL
+        CHECK (monto > 0),
+    fecha_pago DATE NOT NULL,
+    registrado_por INT UNSIGNED NULL,
+    observaciones VARCHAR(200) NULL,
+
+    CONSTRAINT chk_nomina_periodo
+        CHECK (periodo_fin >= periodo_inicio),
+
+    FOREIGN KEY (id_empleado)
+        REFERENCES empleados(id_empleado)
+        ON DELETE RESTRICT ON UPDATE CASCADE,
+
+    FOREIGN KEY (registrado_por)
+        REFERENCES empleados(id_empleado)
+        ON DELETE SET NULL ON UPDATE CASCADE
+);
+
+-- ============================================================
+-- 24. DEVOLUCIONES (reembolso de lo ya cobrado en una orden)
+-- La suma de devoluciones de una orden no puede pasar de lo cobrado:
+-- lo valida sp_registrar_devolucion.
+-- ============================================================
+
+CREATE TABLE devoluciones (
+    id_devolucion INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    folio VARCHAR(20) NOT NULL UNIQUE,    -- ej. 'D-2026-0001'
+    id_orden INT UNSIGNED NOT NULL,
+    id_empleado INT UNSIGNED NOT NULL,    -- cajero que la proceso
+    monto DECIMAL(10,2) NOT NULL
+        CHECK (monto > 0),
+    metodo_reembolso ENUM(
+        'efectivo',
+        'tarjeta',
+        'transferencia'
+    ) NOT NULL,
+    motivo VARCHAR(200) NOT NULL,
+    fecha_hora DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    FOREIGN KEY (id_orden)
+        REFERENCES ordenes(id_orden)
+        ON DELETE RESTRICT ON UPDATE CASCADE,
+
+    FOREIGN KEY (id_empleado)
+        REFERENCES empleados(id_empleado)
+        ON DELETE RESTRICT ON UPDATE CASCADE
+);
+
+-- ============================================================
+-- 25. INDICES JUSTIFICADOS
 -- (MySQL ya indexa PK, UNIQUE y FK. Probar con EXPLAIN antes/después.)
 -- ============================================================
 
@@ -483,3 +616,19 @@ ON cortes_caja (id_empleado, fecha_apertura);
 -- Investigar incidentes: "¿quién tocó la tabla platillos esta semana?"
 CREATE INDEX idx_auditoria_tabla_fecha
 ON auditoria (tabla, fecha_hora);
+
+-- Pagos de un cajero en un rango (corte de caja por empleado)
+CREATE INDEX idx_pagos_empleado_fecha
+ON pagos (id_empleado, fecha_hora);
+
+-- Reporte de gastos por fecha
+CREATE INDEX idx_gastos_fecha
+ON gastos (fecha);
+
+-- Reporte de nomina por fecha de pago
+CREATE INDEX idx_nomina_fecha_pago
+ON pagos_nomina (fecha_pago);
+
+-- Devoluciones por orden y por fecha (corte y ganancia neta)
+CREATE INDEX idx_devoluciones_fecha
+ON devoluciones (fecha_hora);

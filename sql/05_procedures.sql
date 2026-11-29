@@ -1,7 +1,7 @@
 -- ==========================================
 -- TAQUERIA - 05_procedures.sql
 -- 
--- Procedimientos  
+-- Procedimientos (v2: corte por cajero, cancelaciones, devoluciones, reportes financieros)  
 -- 
 -- ==========================================
 -- Siete reportes y dos procesos que modifican datos 
@@ -404,15 +404,16 @@ END$$
 DELIMITER ;
 
 -- ============================================================
--- P8: CERRAR UN CORTE DE CAJA 
--- Cierra un corte que sigue abierto. Suma los pagos desde que abrió
--- la caja hasta ahora, calcula cuánto efectivo debería haber y lo
--- compara contra lo que la cajera contó:
+-- P8: CERRAR UN CORTE DE CAJA
+-- Cierra un corte que sigue abierto. Suma SOLO los pagos que cobro el
+-- cajero dueno del corte (pagos.id_empleado) desde que abrio la caja
+-- hasta ahora, y calcula cuanto efectivo deberia haber:
 --   efectivo_esperado = fondo_inicial + efectivo cobrado
+--                       - devoluciones pagadas en efectivo
 --   diferencia        = efectivo_contado - efectivo_esperado
 -- Si la diferencia sale negativa, falta dinero.
--- Va dentro de una transacción para que no quede un corte a medias
--- si algo falla.
+-- (efectivo_esperado no baja de 0: lo exige el CHECK de la tabla.)
+-- Va dentro de una transaccion para que no quede un corte a medias.
 -- ============================================================
 DROP PROCEDURE IF EXISTS sp_cerrar_corte_caja;
 
@@ -425,12 +426,14 @@ CREATE PROCEDURE sp_cerrar_corte_caja(
     OUT p_diferencia DECIMAL(10,2)
 )
 BEGIN
+    DECLARE v_emp INT UNSIGNED;
     DECLARE v_apertura DATETIME;
     DECLARE v_cierre DATETIME;
     DECLARE v_fondo DECIMAL(10,2);
     DECLARE v_efectivo DECIMAL(10,2);
     DECLARE v_tarjeta DECIMAL(10,2);
     DECLARE v_transf DECIMAL(10,2);
+    DECLARE v_dev_efectivo DECIMAL(10,2);
     DECLARE v_ahora DATETIME;
 
     -- Si algo falla en cualquier paso: se deshace todo (ROLLBACK) y se
@@ -441,8 +444,6 @@ BEGIN
         RESIGNAL;
     END;
 
-    -- Se valida lo contado antes de abrir la transacción: no tiene
-    -- caso bloquear nada si el dato de entrada ya es inválido.
     IF p_efectivo_contado IS NULL OR p_efectivo_contado < 0 THEN
         SIGNAL SQLSTATE '45000'
             SET MESSAGE_TEXT = 'El efectivo contado es obligatorio y no puede ser negativo.';
@@ -450,56 +451,54 @@ BEGIN
 
     START TRANSACTION;
 
-    -- Se lee el corte con FOR UPDATE, que lo bloquea mienttras se trabaja
-    -- para que nadie más lo cierre al mismo tiempo.
-    SELECT fecha_apertura, fecha_cierre, fondo_inicial
-      INTO v_apertura, v_cierre, v_fondo
+    -- FOR UPDATE bloquea el corte mientras se trabaja.
+    SELECT id_empleado, fecha_apertura, fecha_cierre, fondo_inicial
+      INTO v_emp, v_apertura, v_cierre, v_fondo
       FROM cortes_caja
      WHERE id_corte_caja = p_id_corte_caja
        FOR UPDATE;
 
-    -- Si no existe ese id, el SELECT no trae fila y las variables
-    -- quedan en NULL; así se detecta un corte inexistente.
     IF v_apertura IS NULL THEN
         SIGNAL SQLSTATE '45000'
             SET MESSAGE_TEXT = 'El corte de caja no existe.';
     END IF;
 
-    -- Un corte con fecha_cierre ya fue cerrado; cerrarlo otra vez
-    -- sobrescribiría los totales históricos.
     IF v_cierre IS NOT NULL THEN
         SIGNAL SQLSTATE '45000'
             SET MESSAGE_TEXT = 'El corte de caja ya esta cerrado.';
     END IF;
 
-    -- La hora de cierre se guarda en una variable para usar
-    -- exactamente el mismo instante al sumar pagos y al actualizar.
     SET v_ahora = NOW();
 
-    -- Un solo recorrido de la tabla pagos que separa los montos por
-    -- método con CASE. Es más eficiente que tres consultas distintas.
-    -- Se suman todos los pagos del rango de tiempo del corte.
+    -- Un solo recorrido de pagos separando por metodo con CASE.
     SELECT COALESCE(SUM(CASE WHEN metodo_pago = 'efectivo'      THEN monto END), 0),
            COALESCE(SUM(CASE WHEN metodo_pago = 'tarjeta'       THEN monto END), 0),
            COALESCE(SUM(CASE WHEN metodo_pago = 'transferencia' THEN monto END), 0)
       INTO v_efectivo, v_tarjeta, v_transf
       FROM pagos
-     WHERE fecha_hora >= v_apertura
+     WHERE id_empleado = v_emp
+       AND fecha_hora >= v_apertura
        AND fecha_hora <= v_ahora;
 
-    -- Solo el efectivo cuenta para el cajón; tarjeta y transferencia no
+    -- Los reembolsos en efectivo salen del cajon.
+    SELECT COALESCE(SUM(monto), 0)
+      INTO v_dev_efectivo
+      FROM devoluciones
+     WHERE id_empleado = v_emp
+       AND metodo_reembolso = 'efectivo'
+       AND fecha_hora >= v_apertura
+       AND fecha_hora <= v_ahora;
 
-    SET p_efectivo_esperado = v_fondo + v_efectivo;
+    SET p_efectivo_esperado = GREATEST(v_fondo + v_efectivo - v_dev_efectivo, 0);
     SET p_diferencia = p_efectivo_contado - p_efectivo_esperado;
 
-    -- Se registra todo en el corte y se le pone fecha_cierre, que es
-    -- lo que lo marca como cerrado.
     UPDATE cortes_caja
        SET fecha_cierre = v_ahora,
            total_efectivo = v_efectivo,
            total_tarjeta = v_tarjeta,
            total_transferencia = v_transf,
            total_ventas = v_efectivo + v_tarjeta + v_transf,
+           devoluciones_efectivo = v_dev_efectivo,
            efectivo_esperado = p_efectivo_esperado,
            efectivo_contado = p_efectivo_contado,
            diferencia = p_diferencia,
@@ -515,7 +514,8 @@ BEGIN
                ' | Efectivo esperado: ', p_efectivo_esperado,
                ' | Contado: ', p_efectivo_contado,
                ' | Diferencia: ', p_diferencia,
-               ' | Total ventas: ', v_efectivo + v_tarjeta + v_transf)
+               ' | Total cobrado: ', v_efectivo + v_tarjeta + v_transf,
+               ' | Devoluciones en efectivo: ', v_dev_efectivo)
     );
 
     COMMIT;
@@ -527,11 +527,12 @@ DELIMITER ;
 -- Se registra un pago sobre una orden. Como una orden puede pagarse
 -- en partes (pago mixto), el procedimiento se puede llamar varias
 -- veces para la misma orden. Cuando la suma de los pagos iguala el
--- total, se crea automáticamente la venta con su folio V-AAAA-NNNN.
+-- total, se crea automaticamente la venta con su folio V-AAAA-NNNN.
+-- El pago guarda que cajero lo cobro (para el corte de caja).
 --
--- Se hace en una transacción porque pago y venta deben guardarse
+-- Se hace en una transaccion porque pago y venta deben guardarse
 -- juntos: si se guardara el pago pero fallara la venta, la orden
--- quedaría cobrada sin registro de venta.
+-- quedaria cobrada sin registro de venta.
 -- ============================================================
 DROP PROCEDURE IF EXISTS sp_registrar_pago;
 
@@ -547,29 +548,23 @@ CREATE PROCEDURE sp_registrar_pago(
 BEGIN
     DECLARE v_estado VARCHAR(20);
     DECLARE v_total DECIMAL(10,2);
+    DECLARE v_folio_orden VARCHAR(20);
     DECLARE v_pagado DECIMAL(10,2);
     DECLARE v_saldo DECIMAL(10,2);
     DECLARE v_emp_ok INT DEFAULT 0;
     DECLARE v_venta INT DEFAULT 0;
     DECLARE v_sec INT;
-    
-    DECLARE v_msg     VARCHAR(200);
+    DECLARE v_msg VARCHAR(200);
 
-    -- Si algo falla a mitad del proceso se revierte todo y se
-    -- relanza el error original (mismo mecanismo que en P8).
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
         ROLLBACK;
         RESIGNAL;
     END;
 
-    -- Los OUT empiezan en NULL: si el procedimiento falla, quien lo
-    -- llamó no recibe valores viejos ni engañosos.
     SET p_saldo_pendiente = NULL;
     SET p_folio_venta = NULL;
 
-    -- Validaciones de los parámetros, antes de tocar la base: son baratas
-    -- y evitan abrir una transacción para un dato que ya es inválido.
     IF p_monto IS NULL OR p_monto <= 0 THEN
         SIGNAL SQLSTATE '45000'
             SET MESSAGE_TEXT = 'El monto debe ser mayor que 0.';
@@ -583,10 +578,10 @@ BEGIN
 
     START TRANSACTION;
 
-    -- Se bloquea la orden para que dos cajeros no la cobren al mismo
-    -- tiempo (si no, podrían pagarla de más).
-    SELECT estado, total
-      INTO v_estado, v_total
+    -- Se bloquea la orden para que dos cajeros no la cobren al mismo tiempo.
+    -- (CORRECCION: ahora tambien se lee el folio, que se usa en la auditoria.)
+    SELECT estado, total, folio
+      INTO v_estado, v_total, v_folio_orden
       FROM ordenes
      WHERE id_orden = p_id_orden
        FOR UPDATE;
@@ -596,14 +591,11 @@ BEGIN
             SET MESSAGE_TEXT = 'La orden no existe.';
     END IF;
 
-    -- Una orden cancelada no genera ingreso, no debe cobrarse.
     IF v_estado = 'cancelado' THEN
         SIGNAL SQLSTATE '45000'
             SET MESSAGE_TEXT = 'No se puede cobrar una orden cancelada.';
     END IF;
 
-    -- La venta guarda quién cobró (no acepta NULL), así que el empleado
-    -- tiene que existir y estar activo
     SELECT COUNT(*) INTO v_emp_ok
       FROM empleados
      WHERE id_empleado = p_id_empleado
@@ -614,8 +606,6 @@ BEGIN
             SET MESSAGE_TEXT = 'El empleado no existe o esta inactivo.';
     END IF;
 
-    -- ventas.id_orden es UNIQUE (una venta por orden). Se revisa antes
-    -- para dar un mensaje claro en vez del error de duplicado de MySQL.
     SELECT COUNT(*) INTO v_venta
       FROM ventas
      WHERE id_orden = p_id_orden;
@@ -625,34 +615,24 @@ BEGIN
             SET MESSAGE_TEXT = 'La orden ya fue pagada y cerrada como venta.';
     END IF;
 
-    -- El saldo no se guarda en ninguna columna: se calcula como el
-    -- total de la orden menos la suma de sus pagos anteriores. Así
-    -- nunca queda desactualizado.
     SELECT COALESCE(SUM(monto), 0) INTO v_pagado
       FROM pagos
      WHERE id_orden = p_id_orden;
 
     SET v_saldo = v_total - v_pagado;
 
-    -- No se permite pagar más de lo que falta.
     IF p_monto > v_saldo THEN
         SET v_msg = CONCAT('El monto excede el saldo pendiente de la orden (',
                            v_saldo, ').');
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = v_msg;
     END IF;
 
-    -- Con todo validado, se registra el pago. La fecha_hora se llena
-    -- sola con el DEFAULT de la tabla.
-    INSERT INTO pagos (id_orden, metodo_pago, monto)
-    VALUES (p_id_orden, p_metodo_pago, p_monto);
+    INSERT INTO pagos (id_orden, metodo_pago, monto, id_empleado)
+    VALUES (p_id_orden, p_metodo_pago, p_monto, p_id_empleado);
 
     SET v_saldo = v_saldo - p_monto;
 
-    -- Si el saldo llegó a 0, la orden quedó liquidada y se crea la venta.
     IF v_saldo = 0 THEN
-        -- Folio consecutivo del año: se toma el número más alto que ya
-        -- existe (lo que va después del último guion), se le suma 1 y se
-        -- rellena con ceros (9 -> 0009).
         SELECT COALESCE(MAX(CAST(SUBSTRING_INDEX(folio, '-', -1) AS UNSIGNED)), 0) + 1
           INTO v_sec
           FROM ventas
@@ -672,44 +652,576 @@ BEGIN
                    ' | Orden ', v_folio_orden,
                    ' | Total: ', v_total)
         );
-
     END IF;
 
-    -- Se devuelve el saldo que queda: 0 si se liquidó, o lo que falta.
     SET p_saldo_pendiente = v_saldo;
 
-    -- Pago y venta (si la hubo) se confirman juntos.
     COMMIT;
 END$$
 DELIMITER ;
 
 -- ============================================================
--- PRUEBAS RÁPIDAS (con los datos de 02_seed.sql)
+-- P10: ABRIR UN CORTE DE CAJA
+-- Un cajero solo puede tener un corte abierto a la vez. Crea el corte
+-- con la hora actual y el fondo inicial con el que arranca la caja.
+-- ============================================================
+DROP PROCEDURE IF EXISTS sp_abrir_corte_caja;
+
+DELIMITER $$
+CREATE PROCEDURE sp_abrir_corte_caja(
+    IN  p_id_empleado INT UNSIGNED,
+    IN  p_fondo_inicial DECIMAL(10,2),
+    OUT p_id_corte_caja INT UNSIGNED
+)
+BEGIN
+    DECLARE v_emp_ok INT DEFAULT 0;
+    DECLARE v_abiertos INT DEFAULT 0;
+
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+        ROLLBACK;
+        RESIGNAL;
+    END;
+
+    SET p_id_corte_caja = NULL;
+
+    IF p_fondo_inicial IS NULL OR p_fondo_inicial < 0 THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'El fondo inicial es obligatorio y no puede ser negativo.';
+    END IF;
+
+    START TRANSACTION;
+
+    SELECT COUNT(*) INTO v_emp_ok
+      FROM empleados
+     WHERE id_empleado = p_id_empleado
+       AND activo = 1;
+
+    IF v_emp_ok = 0 THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'El empleado no existe o esta inactivo.';
+    END IF;
+
+    SELECT COUNT(*) INTO v_abiertos
+      FROM cortes_caja
+     WHERE id_empleado = p_id_empleado
+       AND fecha_cierre IS NULL
+       FOR UPDATE;
+
+    IF v_abiertos > 0 THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Ya tienes un corte de caja abierto. Cierralo antes de abrir otro.';
+    END IF;
+
+    INSERT INTO cortes_caja (id_empleado, fecha_apertura, fondo_inicial)
+    VALUES (p_id_empleado, NOW(), p_fondo_inicial);
+
+    SET p_id_corte_caja = LAST_INSERT_ID();
+
+    COMMIT;
+END$$
+DELIMITER ;
+
+-- ============================================================
+-- P11: CANCELAR UNA ORDEN
+-- Reglas:
+--   * Solo se cancelan ordenes que NO estan entregadas, NO estan cobradas
+--     y NO tienen pagos (si ya se cobro, se hace una devolucion).
+--   * El motivo es obligatorio y queda guardado con quien cancelo.
+--   * p_solo_propias = 1 (perfil mesero): solo ordenes PENDIENTES que el
+--     mismo empleado tomo. p_solo_propias = 0 (cajero/admin): cualquiera.
+--   * Al cancelar, el trigger trg_ordenes_au_cancelar_stock_auditoria
+--     devuelve el stock; aqui se libera la mesa si ya no tiene mas ordenes.
+-- ============================================================
+DROP PROCEDURE IF EXISTS sp_cancelar_orden;
+
+DELIMITER $$
+CREATE PROCEDURE sp_cancelar_orden(
+    IN p_id_orden INT UNSIGNED,
+    IN p_id_empleado INT UNSIGNED,
+    IN p_motivo VARCHAR(200),
+    IN p_solo_propias TINYINT
+)
+BEGIN
+    DECLARE v_estado VARCHAR(20);
+    DECLARE v_emp_orden INT UNSIGNED;
+    DECLARE v_emp_ok INT DEFAULT 0;
+    DECLARE v_ventas INT DEFAULT 0;
+    DECLARE v_pagado DECIMAL(10,2);
+    DECLARE v_motivo VARCHAR(200);
+
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+        ROLLBACK;
+        RESIGNAL;
+    END;
+
+    SET v_motivo = TRIM(COALESCE(p_motivo, ''));
+
+    IF CHAR_LENGTH(v_motivo) < 3 THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Escribe el motivo de la cancelacion (minimo 3 caracteres).';
+    END IF;
+
+    START TRANSACTION;
+
+    SELECT estado, id_empleado
+      INTO v_estado, v_emp_orden
+      FROM ordenes
+     WHERE id_orden = p_id_orden
+       FOR UPDATE;
+
+    IF v_estado IS NULL THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'La orden no existe.';
+    END IF;
+
+    SELECT COUNT(*) INTO v_emp_ok
+      FROM empleados
+     WHERE id_empleado = p_id_empleado
+       AND activo = 1;
+
+    IF v_emp_ok = 0 THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'El empleado no existe o esta inactivo.';
+    END IF;
+
+    IF v_estado = 'cancelado' THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'La orden ya esta cancelada.';
+    END IF;
+
+    IF v_estado = 'entregado' THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'No se puede cancelar una orden entregada; registra una devolucion.';
+    END IF;
+
+    SELECT COUNT(*) INTO v_ventas
+      FROM ventas
+     WHERE id_orden = p_id_orden;
+
+    SELECT COALESCE(SUM(monto), 0) INTO v_pagado
+      FROM pagos
+     WHERE id_orden = p_id_orden;
+
+    IF v_ventas > 0 OR v_pagado > 0 THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'La orden ya tiene pagos registrados; registra una devolucion.';
+    END IF;
+
+    IF p_solo_propias = 1 THEN
+        IF v_estado <> 'pendiente' OR v_emp_orden IS NULL OR v_emp_orden <> p_id_empleado THEN
+            SIGNAL SQLSTATE '45000'
+                SET MESSAGE_TEXT = 'Solo puedes cancelar tus propias ordenes mientras estan pendientes.';
+        END IF;
+    END IF;
+
+    UPDATE ordenes
+       SET estado = 'cancelado',
+           motivo_cancelacion = v_motivo,
+           cancelado_por = p_id_empleado
+     WHERE id_orden = p_id_orden;
+
+    -- Libera la mesa si no queda otra orden activa en ella.
+    UPDATE mesas AS m
+      JOIN pedidos_locales AS pl ON pl.id_mesa = m.id_mesa
+       SET m.estado = 'libre'
+     WHERE pl.id_orden = p_id_orden
+       AND NOT EXISTS (
+            SELECT 1
+              FROM pedidos_locales AS pl2
+              JOIN ordenes AS o2 ON o2.id_orden = pl2.id_orden
+             WHERE pl2.id_mesa = m.id_mesa
+               AND o2.id_orden <> p_id_orden
+               AND o2.estado IN ('pendiente', 'preparando', 'listo')
+       );
+
+    COMMIT;
+END$$
+DELIMITER ;
+
+-- ============================================================
+-- P12: REGISTRAR UNA DEVOLUCION
+-- Reembolsa dinero de una orden que ya tiene pagos. La suma de las
+-- devoluciones de una orden nunca puede pasar de lo cobrado. Genera el
+-- folio D-AAAA-NNNN. El reembolso en efectivo baja el efectivo esperado
+-- del corte del cajero que lo hizo.
+-- ============================================================
+DROP PROCEDURE IF EXISTS sp_registrar_devolucion;
+
+DELIMITER $$
+CREATE PROCEDURE sp_registrar_devolucion(
+    IN  p_id_orden INT UNSIGNED,
+    IN  p_monto DECIMAL(10,2),
+    IN  p_metodo VARCHAR(20),
+    IN  p_motivo VARCHAR(200),
+    IN  p_id_empleado INT UNSIGNED,
+    OUT p_folio VARCHAR(20),
+    OUT p_restante DECIMAL(10,2)
+)
+BEGIN
+    DECLARE v_estado VARCHAR(20);
+    DECLARE v_pagado DECIMAL(10,2);
+    DECLARE v_devuelto DECIMAL(10,2);
+    DECLARE v_disponible DECIMAL(10,2);
+    DECLARE v_emp_ok INT DEFAULT 0;
+    DECLARE v_sec INT;
+    DECLARE v_motivo VARCHAR(200);
+    DECLARE v_msg VARCHAR(200);
+
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+        ROLLBACK;
+        RESIGNAL;
+    END;
+
+    SET p_folio = NULL;
+    SET p_restante = NULL;
+    SET v_motivo = TRIM(COALESCE(p_motivo, ''));
+
+    IF p_monto IS NULL OR p_monto <= 0 THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'El monto a devolver debe ser mayor que 0.';
+    END IF;
+
+    IF p_metodo IS NULL
+       OR p_metodo NOT IN ('efectivo', 'tarjeta', 'transferencia') THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Metodo de reembolso invalido (efectivo, tarjeta o transferencia).';
+    END IF;
+
+    IF CHAR_LENGTH(v_motivo) < 3 THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Escribe el motivo de la devolucion (minimo 3 caracteres).';
+    END IF;
+
+    START TRANSACTION;
+
+    SELECT estado
+      INTO v_estado
+      FROM ordenes
+     WHERE id_orden = p_id_orden
+       FOR UPDATE;
+
+    IF v_estado IS NULL THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'La orden no existe.';
+    END IF;
+
+    SELECT COUNT(*) INTO v_emp_ok
+      FROM empleados
+     WHERE id_empleado = p_id_empleado
+       AND activo = 1;
+
+    IF v_emp_ok = 0 THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'El empleado no existe o esta inactivo.';
+    END IF;
+
+    SELECT COALESCE(SUM(monto), 0) INTO v_pagado
+      FROM pagos
+     WHERE id_orden = p_id_orden;
+
+    IF v_pagado = 0 THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'La orden no tiene pagos: no hay nada que devolver.';
+    END IF;
+
+    SELECT COALESCE(SUM(monto), 0) INTO v_devuelto
+      FROM devoluciones
+     WHERE id_orden = p_id_orden;
+
+    SET v_disponible = v_pagado - v_devuelto;
+
+    IF p_monto > v_disponible THEN
+        SET v_msg = CONCAT('El monto excede lo que aun se puede devolver de esta orden (',
+                           v_disponible, ').');
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = v_msg;
+    END IF;
+
+    SELECT COALESCE(MAX(CAST(SUBSTRING_INDEX(folio, '-', -1) AS UNSIGNED)), 0) + 1
+      INTO v_sec
+      FROM devoluciones
+     WHERE folio LIKE CONCAT('D-', YEAR(NOW()), '-%');
+
+    SET p_folio = CONCAT('D-', YEAR(NOW()), '-', LPAD(v_sec, 4, '0'));
+
+    INSERT INTO devoluciones (folio, id_orden, id_empleado, monto, metodo_reembolso, motivo)
+    VALUES (p_folio, p_id_orden, p_id_empleado, p_monto, p_metodo, v_motivo);
+
+    SET p_restante = v_disponible - p_monto;
+
+    COMMIT;
+END$$
+DELIMITER ;
+
+-- ============================================================
+-- P13: SIGUIENTE FOLIO DE ORDEN (O-AAAA-NNNN)
+-- Lo usan el mesero y el portal del cliente, que no pueden leer todas las
+-- ordenes. Si dos personas piden el folio al mismo tiempo y se repite,
+-- el UNIQUE de ordenes.folio lo rechaza y la app reintenta.
+-- ============================================================
+DROP PROCEDURE IF EXISTS sp_siguiente_folio_orden;
+
+DELIMITER $$
+CREATE PROCEDURE sp_siguiente_folio_orden(
+    OUT p_folio VARCHAR(20)
+)
+BEGIN
+    DECLARE v_sec INT;
+
+    SELECT COALESCE(MAX(CAST(SUBSTRING_INDEX(folio, '-', -1) AS UNSIGNED)), 0) + 1
+      INTO v_sec
+      FROM ordenes
+     WHERE folio LIKE CONCAT('O-', YEAR(NOW()), '-%');
+
+    SET p_folio = CONCAT('O-', YEAR(NOW()), '-', LPAD(v_sec, 4, '0'));
+END$$
+DELIMITER ;
+
+-- ============================================================
+-- P14: INVERSION EN INGREDIENTES (reporte para el auditor)
+-- Lo que se compro a proveedores (solo compras RECIBIDAS) en el rango,
+-- agrupado por insumo: cantidad, costo promedio e inversion.
+-- ============================================================
+DROP PROCEDURE IF EXISTS sp_reporte_inversion_ingredientes;
+
+DELIMITER $$
+CREATE PROCEDURE sp_reporte_inversion_ingredientes(
+    IN p_desde DATE,
+    IN p_hasta DATE
+)
+BEGIN
+    IF p_desde IS NULL OR p_hasta IS NULL THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Las fechas son obligatorias.';
+    END IF;
+
+    IF p_desde > p_hasta THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'La fecha inicial no puede ser mayor que la final.';
+    END IF;
+
+    SELECT
+        i.id_inventario,
+        i.nombre AS insumo,
+        i.unidad_medida,
+        SUM(dc.cantidad) AS cantidad_comprada,
+        ROUND(SUM(dc.subtotal) / NULLIF(SUM(dc.cantidad), 0), 2) AS costo_promedio,
+        SUM(dc.subtotal) AS inversion,
+        COUNT(DISTINCT c.id_compra) AS num_compras
+    FROM compras c
+    INNER JOIN detalle_compras dc ON dc.id_compra = c.id_compra
+    INNER JOIN inventario i ON i.id_inventario = dc.id_inventario
+    WHERE c.estado = 'recibida'
+      AND COALESCE(c.fecha_recepcion, c.fecha_compra) >= p_desde
+      AND COALESCE(c.fecha_recepcion, c.fecha_compra) < DATE_ADD(p_hasta, INTERVAL 1 DAY)
+    GROUP BY i.id_inventario, i.nombre, i.unidad_medida
+    ORDER BY inversion DESC;
+END$$
+DELIMITER ;
+
+-- ============================================================
+-- P15: PAGO DE EMPLEADOS (reporte para el auditor)
+-- Lo pagado de nomina en el rango (por fecha de pago), por empleado.
+-- ============================================================
+DROP PROCEDURE IF EXISTS sp_reporte_pago_empleados;
+
+DELIMITER $$
+CREATE PROCEDURE sp_reporte_pago_empleados(
+    IN p_desde DATE,
+    IN p_hasta DATE
+)
+BEGIN
+    IF p_desde IS NULL OR p_hasta IS NULL THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Las fechas son obligatorias.';
+    END IF;
+
+    IF p_desde > p_hasta THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'La fecha inicial no puede ser mayor que la final.';
+    END IF;
+
+    SELECT
+        e.id_empleado,
+        e.nombre,
+        e.puesto,
+        e.salario AS salario_mensual,
+        COUNT(pn.id_pago_nomina) AS num_pagos,
+        SUM(pn.monto) AS total_pagado,
+        MAX(pn.fecha_pago) AS ultimo_pago
+    FROM pagos_nomina pn
+    INNER JOIN empleados e ON e.id_empleado = pn.id_empleado
+    WHERE pn.fecha_pago BETWEEN p_desde AND p_hasta
+    GROUP BY e.id_empleado, e.nombre, e.puesto, e.salario
+    ORDER BY total_pagado DESC;
+END$$
+DELIMITER ;
+
+-- ============================================================
+-- P16: GASTOS GENERALES POR CATEGORIA (reporte para el auditor)
+-- Usa GROUP BY + HAVING (solo categorias con gasto) y calcula el
+-- porcentaje de cada categoria sobre el total del rango.
+-- ============================================================
+DROP PROCEDURE IF EXISTS sp_reporte_gastos_generales;
+
+DELIMITER $$
+CREATE PROCEDURE sp_reporte_gastos_generales(
+    IN p_desde DATE,
+    IN p_hasta DATE
+)
+BEGIN
+    DECLARE v_total DECIMAL(12,2);
+
+    IF p_desde IS NULL OR p_hasta IS NULL THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Las fechas son obligatorias.';
+    END IF;
+
+    IF p_desde > p_hasta THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'La fecha inicial no puede ser mayor que la final.';
+    END IF;
+
+    SELECT COALESCE(SUM(monto), 0) INTO v_total
+      FROM gastos
+     WHERE fecha BETWEEN p_desde AND p_hasta;
+
+    SELECT
+        categoria,
+        COUNT(*) AS num_gastos,
+        SUM(monto) AS total,
+        CASE WHEN v_total > 0
+             THEN ROUND(SUM(monto) / v_total * 100, 2)
+             ELSE 0
+        END AS porcentaje
+    FROM gastos
+    WHERE fecha BETWEEN p_desde AND p_hasta
+    GROUP BY categoria
+    HAVING SUM(monto) > 0
+    ORDER BY total DESC;
+END$$
+DELIMITER ;
+
+-- ============================================================
+-- P17: ESTADO DE RESULTADOS / GANANCIA NETA (reporte para el auditor)
+--   ingresos netos  = ventas cobradas - devoluciones
+--   egresos         = inversion en ingredientes (compras recibidas)
+--                     + pago de empleados + gastos generales
+--   ganancia neta   = ingresos netos - egresos
+-- Devuelve una sola fila con cada concepto y el margen en porcentaje.
+-- ============================================================
+DROP PROCEDURE IF EXISTS sp_reporte_ganancia_neta;
+
+DELIMITER $$
+CREATE PROCEDURE sp_reporte_ganancia_neta(
+    IN p_desde DATE,
+    IN p_hasta DATE
+)
+BEGIN
+    DECLARE v_ventas DECIMAL(12,2);
+    DECLARE v_dev DECIMAL(12,2);
+    DECLARE v_ingresos DECIMAL(12,2);
+    DECLARE v_inversion DECIMAL(12,2);
+    DECLARE v_nomina DECIMAL(12,2);
+    DECLARE v_gastos DECIMAL(12,2);
+    DECLARE v_egresos DECIMAL(12,2);
+    DECLARE v_ganancia DECIMAL(12,2);
+
+    IF p_desde IS NULL OR p_hasta IS NULL THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Las fechas son obligatorias.';
+    END IF;
+
+    IF p_desde > p_hasta THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'La fecha inicial no puede ser mayor que la final.';
+    END IF;
+
+    SELECT COALESCE(SUM(total), 0) INTO v_ventas
+      FROM ventas
+     WHERE fecha_hora >= p_desde
+       AND fecha_hora < DATE_ADD(p_hasta, INTERVAL 1 DAY);
+
+    SELECT COALESCE(SUM(monto), 0) INTO v_dev
+      FROM devoluciones
+     WHERE fecha_hora >= p_desde
+       AND fecha_hora < DATE_ADD(p_hasta, INTERVAL 1 DAY);
+
+    SELECT COALESCE(SUM(total), 0) INTO v_inversion
+      FROM compras
+     WHERE estado = 'recibida'
+       AND COALESCE(fecha_recepcion, fecha_compra) >= p_desde
+       AND COALESCE(fecha_recepcion, fecha_compra) < DATE_ADD(p_hasta, INTERVAL 1 DAY);
+
+    SELECT COALESCE(SUM(monto), 0) INTO v_nomina
+      FROM pagos_nomina
+     WHERE fecha_pago BETWEEN p_desde AND p_hasta;
+
+    SELECT COALESCE(SUM(monto), 0) INTO v_gastos
+      FROM gastos
+     WHERE fecha BETWEEN p_desde AND p_hasta;
+
+    SET v_ingresos = v_ventas - v_dev;
+    SET v_egresos = v_inversion + v_nomina + v_gastos;
+    SET v_ganancia = v_ingresos - v_egresos;
+
+    SELECT
+        v_ventas    AS ventas_brutas,
+        v_dev       AS devoluciones,
+        v_ingresos  AS ingresos_netos,
+        v_inversion AS inversion_ingredientes,
+        v_nomina    AS pago_empleados,
+        v_gastos    AS gastos_generales,
+        v_egresos   AS egresos_totales,
+        v_ganancia  AS ganancia_neta,
+        CASE WHEN v_ingresos > 0
+             THEN ROUND(v_ganancia / v_ingresos * 100, 2)
+             ELSE NULL
+        END AS margen_pct;
+END$$
+DELIMITER ;
+
+-- ============================================================
+-- PRUEBAS RAPIDAS (con los datos de 02_seed.sql y 02b_seed_demo_volumen.sql)
 -- ============================================================
 -- CALL sp_reporte_resumen_dashboard(@vh, @ih, @vm, @im, @oa, @sb, @tm);
 -- SELECT @vh AS ventas_hoy, @ih AS ingreso_hoy, @vm AS ventas_mes,
 -- @im AS ingreso_mes, @oa AS ordenes_activas,
 -- @sb AS insumos_stock_bajo, @tm AS ticket_mes;
-
+--
 -- CALL sp_reporte_ventas_periodo('2026-11-16', '2026-11-21');
---CALL sp_reporte_top_platillos('2026-11-16', '2026-11-21', 5);
+-- CALL sp_reporte_top_platillos('2026-11-16', '2026-11-21', 5);
 -- CALL sp_reporte_stock_bajo();                                     -- debe salir el cilantro
 -- CALL sp_reporte_ventas_empleado('2026-11-16', '2026-11-21');
 -- CALL sp_reporte_consumo_insumos('2026-11-16', '2026-11-21');
 -- CALL sp_reporte_platillos_sin_venta('2026-11-16', '2026-11-21');  -- agua de jamaica
 --
--- CALL sp_reporte_ventas_periodo('2026-11-21', '2026-11-16');       -- error: fechas al revés
--- CALL sp_reporte_top_platillos('2026-11-16', '2026-11-21', 0);     -- error: límite inválido
+-- CALL sp_reporte_ventas_periodo('2026-11-21', '2026-11-16');       -- error: fechas al reves
+-- CALL sp_reporte_top_platillos('2026-11-16', '2026-11-21', 0);     -- error: limite invalido
+--
+-- Reportes financieros (auditor):
+-- CALL sp_reporte_inversion_ingredientes('2026-11-01', '2026-11-30');
+-- CALL sp_reporte_pago_empleados('2026-11-01', '2026-11-30');       -- quincena 1-15 nov
+-- CALL sp_reporte_gastos_generales('2026-11-01', '2026-11-30');
+-- CALL sp_reporte_ganancia_neta('2026-11-01', '2026-11-30');
 --
 -- Cobrar la orden 11 (total 294) en pago mixto:
 -- CALL sp_registrar_pago(11, 'efectivo', 100.00, 6, @saldo, @folio);
 -- SELECT @saldo, @folio;                                            -- 194.00, NULL
 -- CALL sp_registrar_pago(11, 'tarjeta', 194.00, 6, @saldo, @folio);
--- SELECT @saldo, @folio;                                            -- 0.00, 'V-2026-0009'
+-- SELECT @saldo, @folio;                                            -- 0.00, 'V-2026-NNNN'
 -- CALL sp_registrar_pago(11, 'efectivo', 10.00, 6, @saldo, @folio); -- error: ya pagada
---CALL sp_registrar_pago(9, 'efectivo', 10.00, 6, @saldo, @folio);  -- error: cancelada
+-- CALL sp_registrar_pago(9, 'efectivo', 10.00, 6, @saldo, @folio);  -- error: cancelada
 --
---Cerrar el corte abierto (id 4):
---CALL sp_cerrar_corte_caja(4, 500.00, 'Corte de prueba', @esperado, @dif);
---SELECT @esperado, @dif;
-
+-- Corte de caja:
+-- CALL sp_abrir_corte_caja(6, 500.00, @corte);  SELECT @corte;
+-- CALL sp_cerrar_corte_caja(@corte, 500.00, 'Corte de prueba', @esperado, @dif);
+-- SELECT @esperado, @dif;
+--
+-- Cancelar y devolver:
+-- CALL sp_cancelar_orden(13, 5, 'Cliente se arrepintio', 1);        -- mesero: su orden pendiente
+-- CALL sp_cancelar_orden(7, 2, 'Prueba', 0);                        -- error: ya cobrada
+-- CALL sp_registrar_devolucion(7, 44.00, 'efectivo', 'Refrescos calientes', 2, @folio, @rest);
+-- SELECT @folio, @rest;

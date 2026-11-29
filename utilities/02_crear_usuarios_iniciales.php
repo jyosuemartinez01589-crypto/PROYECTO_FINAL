@@ -2,7 +2,7 @@
 // utilities/02_crear_usuarios_iniciales.php
 // Crea una cuenta (con contraseña temporal aleatoria y hash bcrypt) para
 // cada empleado activo que todavía no tenga usuario. El rol se deduce del
-// puesto. Requiere haber ejecutado sql/08_roles_seed.sql.
+// puesto (el rol da el perfil de conexión: roles.perfil_bd). Requiere haber ejecutado sql/08_roles_seed.sql.
 //
 // Uso (PowerShell):
 //   php utilities\02_crear_usuarios_iniciales.php --dry-run   (solo muestra)
@@ -30,6 +30,9 @@ $puestoARol = [
     'taquero'   => 'cocinero',
     'cocinero'  => 'cocinero',
     'cocinera'  => 'cocinero',
+    'auditor'   => 'auditor',
+    'auditora'  => 'auditor',
+    'contador'  => 'auditor',
 ];
 
 function sinAcentos(string $texto): string

@@ -13,7 +13,7 @@ require_once __DIR__ . '/../includes/csrf.php';
 require_once __DIR__ . '/../includes/validacion.php';
 require_once __DIR__ . '/../includes/layout.php';
 
-requerirRol('admin');
+requerirActividad('usuarios.gestionar');
 
 const USUARIOS_URL = 'index.php?mod=usuarios';
 

@@ -12,8 +12,8 @@ require_once __DIR__ . '/../includes/csrf.php';
 
 requerirLogin('modules/auth/login.php');
 
-if (rolActual() !== 'admin') {
-    setFlash('warning', 'Solo el administrador puede gestionar empleados.');
+if (!puede('usuarios.gestionar')) {
+    setFlash('warning', 'No tienes permiso para gestionar empleados.');
     redirect('index.php?mod=dashboard');
 }
 

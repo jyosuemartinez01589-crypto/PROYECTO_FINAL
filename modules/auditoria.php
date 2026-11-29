@@ -7,7 +7,7 @@ require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../includes/csrf.php';
 require_once __DIR__ . '/../includes/layout.php';
 
-requerirRol(['admin', 'auditor']);
+requerirActividad('auditoria.ver');
 
 const AUDITORIA_POR_PAGINA = 50;
 
