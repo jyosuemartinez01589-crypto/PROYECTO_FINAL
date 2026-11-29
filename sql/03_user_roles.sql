@@ -175,6 +175,8 @@ GRANT SELECT ON taqueria.v_catalogo_online TO 'app_mesero'@'localhost';
 -- Los triggers de compras leen los renglones de la compra.
 GRANT SELECT ON taqueria.detalle_compras  TO 'trigger_runner'@'localhost';
 
+GRANT SELECT, TRIGGER ON taqueria.* TO 'trigger_runner'@'localhost';
+
 -- 12) Aplicar cambios
 FLUSH PRIVILEGES;
 
