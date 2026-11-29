@@ -11,7 +11,7 @@ SET NAMES utf8mb4;
 
 -- ============================================================
 -- NIVEL 1: CONSULTAS SENCILLAS DE SANIDAD (SMOKE TESTS / DQL)
--- Verifican que la carga inicial (seed) y catálogos estén íntegros.
+-- Verifican que la carga inicial (seed) y catálogos estén íntegros
 -- ============================================================
 
 -- QA-S01: Conteo rápido de registros por tabla principal
