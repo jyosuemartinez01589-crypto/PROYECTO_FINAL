@@ -1,0 +1,7 @@
+# Copia este archivo como config/mysql-backup.cnf (NO lo subas a git).
+# Usuario creado en sql/09_login_dashboards_backup.sql
+[client]
+user=app_backup
+password=B4ckup_Taqueria_2026!
+host=127.0.0.1
+port=3306
